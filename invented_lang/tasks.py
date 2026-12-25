@@ -166,14 +166,23 @@ def evaluate_solution(
                 False, passed_cases, total_cases, "syntax_error", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
             )
         except LangTimeoutError as exc:
+            err_steps = exc.steps if exc.steps is not None else 0
+            max_steps = max(max_steps, err_steps)
+            total_steps += err_steps
             return TaskEvalResult(
                 False, passed_cases, total_cases, "timeout", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
             )
         except StepLimitError as exc:
+            err_steps = exc.steps if exc.steps is not None else step_limit
+            max_steps = max(max_steps, err_steps)
+            total_steps += err_steps
             return TaskEvalResult(
                 False, passed_cases, total_cases, "step_limit", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
             )
         except (LangRuntimeError, SpecLangError) as exc:
+            err_steps = exc.steps if exc.steps is not None else 0
+            max_steps = max(max_steps, err_steps)
+            total_steps += err_steps
             return TaskEvalResult(
                 False, passed_cases, total_cases, "runtime_error", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
             )

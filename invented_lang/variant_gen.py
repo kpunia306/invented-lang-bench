@@ -101,7 +101,7 @@ _KW_POOLS: dict[str, tuple[str, ...]] = {
     "kw_fn": ("func", "proc", "task", "rule", "opfn", "subr", "defn", "routine"),
     "kw_return": ("give", "yield", "reply", "send", "ret", "deliver", "produce", "handback"),
     "kw_if": ("when", "suppose", "checkif", "ifso", "branchif", "condif", "guard", "incase"),
-    "kw_else": ("otherwise", "elsewise", "fallback", "orelse", "altwise", "altcase", "ifnot"),
+    "kw_else": ("otherwise", "elsewise", "fallback", "orelse", "altwise", "altcase"),
     "kw_while": ("whilst", "during", "spin", "aslong", "repeat", "loopwhile", "cycle"),
     "kw_print": ("emit", "show", "echo", "say", "writeout", "display", "putline", "announce"),
     "kw_true": ("verity", "truth", "aye", "affirm", "yesval", "onval", "tval"),

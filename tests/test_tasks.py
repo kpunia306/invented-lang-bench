@@ -392,6 +392,8 @@ class TaskCatalogTests(unittest.TestCase):
 
         res_step = evaluate_solution("fn is_palindrome(s) {\n    while true {\n        let x = 1\n    }\n}\n", t_bool, BASE_VARIANT, step_limit=50)
         self.assertEqual(res_step.error_type, "step_limit")
+        self.assertEqual(res_step.max_steps, 50)
+        self.assertEqual(res_step.total_steps, 50)
 
         res_syn = evaluate_solution("def is_palindrome(s):\n    return True\n", t_bool, BASE_VARIANT)
         self.assertEqual(res_syn.error_type, "syntax_error")

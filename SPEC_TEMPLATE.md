@@ -6,14 +6,14 @@
 - Blocks: {{block_rule}}
 
 ## 2. Types, Truthiness & Formatting
-- Types: `int` (`42`, `-7`, bounded integer size), `str` (`"text"`, escapes `\" \\ \n \t`), `bool` (`{{kw_true}}`, `{{kw_false}}`), `list` (`[1, 2, 3]`), and `null`.
+- Types: `int` (`42`, `-7`, bounded integer size), `str` (`"text"`, escapes `\" \\ \n \t`), `bool` (`{{kw_true}}` = boolean true, `{{kw_false}}` = boolean false), `list` (`[1, 2, 3]`), and `null`.
 - Truthiness: `{{kw_false}}`, `0`, `""`, `[]`, and `null` are falsy; all other values are truthy. `bool` is NOT an `int`.
 - Canonical `{{fn_str}}` / `{{kw_print}}` output (identical in every variant):
   - `int` -> decimal digits (`-7`), `bool` -> `"true"` or `"false"`, `null` -> `"null"`, `str` -> raw text (no outer quotes).
   - `list` -> `[elem1, elem2]` (`[]` if empty); inside lists, strings are double-quoted with `\" \\ \n \t` escaped, and nested values format recursively (example: `[1, "hi", true, null]`).
 
 ## 3. Variables & Assignment
-- Every variable creation, variable update, or 1D list-element update (`xs[i]`) must use `{{kw_var}}`:
+- Every variable declaration or assignment (creating a variable, updating a variable, or updating a 1D list element `xs[i]`) must use `{{kw_var}}`:
   - {{assign_rule}}
 - Scope: top-level variables are global; assignments inside functions create or update locals only.
 
@@ -28,14 +28,15 @@
 8. Indexing (0-based, `0 <= i < {{fn_len}}(seq)`): `<expr>[<index>]`
 
 ## 5. Control Flow, Functions & Unsupported Features
+- Keywords: `{{kw_if}}` = conditional `if` branch, `{{kw_else}}` = `else` branch (runs when condition is falsy), `{{kw_while}}` = `while` loop, `{{kw_fn}}` = function definition, `{{kw_return}}` = return from a function.
 ```
 {{control_flow_syntax}}
 ```
-- `{{kw_return}} <expr>` (or bare `{{kw_return}}` for `null`; only inside `{{kw_fn}}`). Calls evaluate args left-to-right; falling off returns `null`.
-- Not supported: `for`, `elif`/`else if` (nest `{{kw_if}}` in `{{kw_else}}`), `break`, `continue`, `+=`/`-=`, dot/method syntax (`xs.append(...)`), nested functions, or floats.
+- `{{kw_return}} <expr>` returns a value from inside `{{kw_fn}}` (or bare `{{kw_return}}` for `null`). Calls evaluate args left-to-right; falling off returns `null`.
+- Not supported: `for`, `elif`/`else if` (nest `{{kw_if}}` inside `{{kw_else}}`), `break`, `continue`, `+=`/`-=`, dot/method syntax (`xs.append(...)`), nested functions, or floats.
 
 ## 6. Built-in Functions
-- `{{kw_print}}(a, ...)`: print 0+ values separated by `" "` with trailing `\n` (using canonical formatting above).
+- `{{kw_print}}(a, ...)`: print/output 0+ values separated by `" "` with trailing `\n` (using canonical formatting above).
 - `{{fn_len}}(seq)`: integer length of `str` or `list`.
 - {{push_rule}}
 - {{slice_rule}}

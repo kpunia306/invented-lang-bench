@@ -155,6 +155,36 @@ class VariantGeneratorTests(unittest.TestCase):
                 self.assertEqual(res.stdout, "6\n3\n2\n1\ndone 4 [6, 3]\n")
                 self.assertTrue(canonical_eq(res.return_value, [6, 3, 2, 1]))
 
+    def test_spec_defines_every_keyword_in_words_and_no_ifnot(self) -> None:
+        from invented_lang.variant_gen import _KW_POOLS
+
+        self.assertNotIn("ifnot", _KW_POOLS["kw_else"])
+        variants = [BASE_VARIANT, HARD_MANUAL_01]
+        variants.extend(generate_variant(s, "easy") for s in range(25))
+        variants.extend(generate_variant(s, "hard") for s in range(25))
+        for cfg in variants:
+            self.assertNotEqual(cfg.kw_else, "ifnot")
+            spec = render_spec(cfg)
+            self.assertLess(len(spec), 4200)
+            body_lines = spec.split("## 7. Quick Example", 1)[0].splitlines()
+            checks = [
+                ("kw_var", f"`{cfg.kw_var}`", ("declaration", "assignment")),
+                ("kw_true", f"`{cfg.kw_true}`", ("boolean true",)),
+                ("kw_false", f"`{cfg.kw_false}`", ("boolean false",)),
+                ("kw_if", f"`{cfg.kw_if}`", ("conditional", "branch")),
+                ("kw_else", f"`{cfg.kw_else}`", ("`else` branch", "falsy")),
+                ("kw_while", f"`{cfg.kw_while}`", ("`while` loop",)),
+                ("kw_fn", f"`{cfg.kw_fn}`", ("function definition",)),
+                ("kw_return", f"`{cfg.kw_return}`", ("return",)),
+                ("kw_print", f"`{cfg.kw_print}(a, ...)`", ("print/output",)),
+            ]
+            for role, token_pat, meanings in checks:
+                matched = any(
+                    token_pat in line and any(m in line for m in meanings)
+                    for line in body_lines
+                )
+                self.assertTrue(matched, msg=f"{cfg.variant_id} missing word definition for {role}={token_pat}")
+
 
 class VariantExecutionAndFuzzTests(unittest.TestCase):
     def _assert_runs_reference(self, cfg, roundtrip_check: bool = True) -> None:

@@ -6,10 +6,18 @@ class SpecLangError(Exception):
 
     kind = "error"
 
-    def __init__(self, message: str, line: int | None = None, col: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        line: int | None = None,
+        col: int | None = None,
+        *,
+        steps: int | None = None,
+    ) -> None:
         self.message = message
         self.line = line
         self.col = col
+        self.steps = steps
         loc = f"line {line}" + (f", col {col}" if col is not None else "") if line is not None else ""
         super().__init__(f"{loc}: {message}" if loc else message)
 

@@ -227,11 +227,11 @@ class Interpreter:
         self.deadline = self.start_time + self.timeout_sec
 
     def _tick(self, line: int) -> None:
+        if self.steps >= self.step_limit:
+            raise StepLimitError(f"step limit exceeded ({self.step_limit} steps)", line, steps=self.steps)
         self.steps += 1
-        if self.steps > self.step_limit:
-            raise StepLimitError(f"step limit exceeded ({self.step_limit} steps)", line)
         if time.monotonic() > self.deadline:
-            raise LangTimeoutError(f"execution timed out after {self.timeout_sec:.2f}s", line)
+            raise LangTimeoutError(f"execution timed out after {self.timeout_sec:.2f}s", line, steps=self.steps)
 
     def _emit_stdout(self, text: str, line: int) -> None:
         if self.stdout_chars + len(text) > MAX_OUTPUT_CHARS:
@@ -246,7 +246,9 @@ class Interpreter:
             for stmt in program.stmts:
                 self._exec_stmt(stmt, local_env=None)
             return RunResult("".join(self.stdout_parts), None, self.steps, time.monotonic() - self.start_time)
-        except SpecLangError:
+        except SpecLangError as exc:
+            if exc.steps is None:
+                exc.steps = self.steps
             raise
         except (RecursionError, ValueError, MemoryError) as exc:
             raise LangRuntimeError(f"execution aborted ({type(exc).__name__}): {exc}") from exc
@@ -260,7 +262,9 @@ class Interpreter:
             cloned_args = [_clone_value(a) for a in args]
             val = self._call_user_fn(self.functions[fn_name], cloned_args, line=self.functions[fn_name].line)
             return RunResult("".join(self.stdout_parts), val, self.steps, time.monotonic() - self.start_time)
-        except SpecLangError:
+        except SpecLangError as exc:
+            if exc.steps is None:
+                exc.steps = self.steps
             raise
         except (RecursionError, ValueError, MemoryError) as exc:
             raise LangRuntimeError(f"execution aborted ({type(exc).__name__}): {exc}") from exc
