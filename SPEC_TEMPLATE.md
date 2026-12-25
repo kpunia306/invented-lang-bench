@@ -1,44 +1,47 @@
-# Invented Language Specification (Variant {{variant_id}} — {{difficulty}})
-
-Write programs strictly in this language. Do NOT use Python syntax (`def`, `elif`, `True`, `print()` without the exact keyword below, etc.).
+# Language Specification (Variant {{variant_id}} — {{difficulty}})
 
 ## 1. Comments, Lines & Blocks
 - Comments: start with `{{comment_prefix}}` and run to the end of the line.
-- Statements: one statement per line (newlines end statements; blank lines are ignored; no semicolons required).
+- Statements: one statement per line (newlines end statements; blank lines are ignored).
 - Blocks: {{block_rule}}
 
-## 2. Types & Values
-- Integers (`42`, `-7`), Strings (`"text"`, escapes `\" \\ \n \t`), Booleans (`{{kw_true}}`, `{{kw_false}}`), Lists (`[1, 2, 3]`), and `null`.
-- Truthiness: `{{kw_false}}`, `0`, `""`, `[]`, and `null` are falsy; all other values are truthy. `bool` is NOT an integer.
+## 2. Types, Truthiness & Formatting
+- Types: `int` (`42`, `-7`), `str` (`"text"`, escapes `\" \\ \n \t`), `bool` (`{{kw_true}}`, `{{kw_false}}`), `list` (`[1, 2, 3]`), and `null`.
+- Truthiness: `{{kw_false}}`, `0`, `""`, `[]`, and `null` are falsy; all other values are truthy. `bool` is NOT an `int`.
+- Canonical `{{fn_str}}` / `{{kw_print}}` output (identical in every variant):
+  - `int` -> decimal digits (`-7`), `bool` -> `"true"` or `"false"`, `null` -> `"null"`, `str` -> raw text (no outer quotes).
+  - `list` -> `[elem1, elem2]` (`[]` if empty); inside lists, strings are double-quoted with `\" \\ \n \t` escaped, and nested values format recursively (example: `[1, "hi", true, null]`).
 
 ## 3. Variables & Assignment
 - Every variable creation, variable update, or 1D list-element update (`xs[i]`) must use `{{kw_var}}`:
   - {{assign_rule}}
+- Scope: top-level variables are global; assignments inside functions create or update locals only.
 
 ## 4. Operators (lowest to highest precedence)
 1. Logical OR: `{{op_or}}` (short-circuiting)
 2. Logical AND: `{{op_and}}` (short-circuiting)
 3. Logical NOT: `{{op_not}} <expr>`
-4. Comparisons (do NOT chain): `{{op_eq}}` (equal), `{{op_ne}}` (not equal), `<`, `<=`, `>`, `>=`
-5. Add / Subtract / String join: `+`, `-` (`+` adds ints or joins two strings; mixed types error)
-6. Multiply / Floor-Div / Modulo: `*`, `{{op_div}}` (integer floor division), `{{op_mod}}`
+4. Comparisons (do NOT chain): `{{op_eq}}` (equal), `{{op_ne}}` (not equal), `<`, `<=`, `>`, `>=`. Cross-type `{{op_eq}}` returns `{{kw_false}}` and `{{op_ne}}` returns `{{kw_true}}` (e.g. `1 {{op_eq}} {{kw_true}}` and `"1" {{op_eq}} 1` are `{{kw_false}}`); lists compare recursively. Ordering (`<`, `<=`, `>`, `>=`) allows only two `int`s or two `str`s and errors otherwise.
+5. Add / Subtract / String join: `+`, `-` (`+` adds two `int`s or joins two `str`s; mixed types error).
+6. Multiply / Floor-Div / Modulo: `*`, `{{op_div}}` (floor division toward -infinity: `7 {{op_div}} 2` is `3`, `-7 {{op_div}} 2` is `-4`), `{{op_mod}}` (`-7 {{op_mod}} 2` is `1`; zero divisor raises a runtime error).
 7. Unary minus: `-<expr>`
-8. Indexing (0-based, `0 <= i < len(seq)`): `<expr>[<index>]`
+8. Indexing (0-based, `0 <= i < {{fn_len}}(seq)`): `<expr>[<index>]`
 
-## 5. Control Flow & Functions
+## 5. Control Flow, Functions & Unsupported Features
 - `{{if_syntax}}`
-- `{{else_syntax}}` (nest an `{{kw_if}}` block inside `{{kw_else}}` for else-if)
+- `{{else_syntax}}`
 - `{{while_syntax}}`
-- `{{fn_syntax}}` (calling `name(a1, a2)` evaluates arguments left-to-right; falling off the end returns `null`)
+- `{{fn_syntax}}` (calls evaluate arguments left-to-right; falling off the end returns `null`)
 - `{{kw_return}} <expr>` (or bare `{{kw_return}}` to return `null`)
+- Not supported: `for` loops (use `{{kw_while}}`), `elif`/`else if` (nest `{{kw_if}}` inside `{{kw_else}}`), `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax (`xs.append(...)`, `s.split(...)`), or floating-point numbers.
 
 ## 6. Built-in Functions
-- `{{kw_print}}(a, ...)`: print 0+ values separated by spaces with a trailing newline.
-- `len(seq)`: integer length of string or list.
+- `{{kw_print}}(a, ...)`: print 0+ values separated by `" "` with trailing `\n` (using canonical formatting above).
+- `{{fn_len}}(seq)`: integer length of `str` or `list`.
 - {{push_rule}}
 - {{slice_rule}}
-- `str(x)`, `int(s)`: convert value to string; parse decimal string to integer.
-- `read_line()`, `read_int()`: read next stdin line as string or integer.
+- `{{fn_str}}(x)`, `{{fn_int}}(s)`: format value using canonical rules; parse decimal `str` to `int`.
+- `{{fn_read_line}}()`, `{{fn_read_int}}()`: read next input line as `str` or decimal `int`.
 
 ## 7. Quick Example
 ```

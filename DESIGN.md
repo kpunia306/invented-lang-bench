@@ -1,4 +1,4 @@
-# Phase 0 Design: Invented-Language Reasoning Benchmark
+# Phase 0 Design (Revised): Invented-Language Reasoning Benchmark
 
 ## 1. Goal & Motivation
 Build a pure-Python standard-library language (`Base` syntax + deterministic variant generator + safe AST interpreter) to measure whether an LLM can **read a one-page spec and solve coding tasks in a language it has never seen**, rather than recalling memorized Python/JS solutions.
@@ -16,34 +16,41 @@ Reference solutions in Phase 3 are written once in the fixed canonical **Base** 
 ### Base Syntax Summary
 - **Comments:** `# to end of line`
 - **Blocks:** Braces `{ ... }` with newline-terminated statements.
-- **Types:** `int` (Python arbitrary-precision int), `str` (double-quoted with `\"`, `\\`, `\n`, `\t`), `bool` (`true`, `false` — strictly distinct from `int` in arithmetic and equality), `list` (`[e1, e2, ...]`), and `null`.
-- **Variables & Scoping:** Global scope for top-level bindings; function-local scope inside `fn` (can read globals, cannot silently mutate globals; assignment creates/updates a local binding). All assignments require `let`:
+- **Types:** `int` (arbitrary-precision integer; floor division `/` toward -infinity so `-7 / 2 == -4` and `-7 % 2 == 1`), `str` (double-quoted with `\"`, `\\`, `\n`, `\t`), `bool` (`true`, `false` — strictly distinct from `int`), `list` (`[e1, e2, ...]`), and `null`.
+- **Canonical Runtime Formatting (`str()` and `print()`):** Identical across **all** variants regardless of keyword aliases:
+  - `int` -> decimal digits (`-7`), `bool` -> `"true"` / `"false"`, `null` -> `"null"`, `str` -> raw string without outer quotes.
+  - `list` -> `[elem1, elem2]` (`[]` if empty), with `str` elements double-quoted (`"..."` escaping `\" \\ \n \t`) and nested values formatted recursively (`[1, "hi", true, null]`). `print(a, ...)` joins formatted arguments with `" "` and appends `\n`.
+- **Type & Equality Semantics:**
+  - `==` and `!=` accept any types: values of different types are never equal (`1 == true` is `false`, `"1" == 1` is `false`, `[] == false` is `false`), and lists compare recursively element-by-element.
+  - `<`, `<=`, `>`, `>=` require two `int`s or two `str`s (other/mixed types raise a runtime error) and do not chain.
+- **Variables & Scoping:** Top-level bindings are global; assignments inside functions create or update locals only (preventing global leakage across test calls). All assignments require `let`:
   - `let x = 10`
   - `let xs[0] = 99`
-- **Control Flow:**
-  - `if cond { ... }` / `else { ... }` (no `elif`; nest `if` inside `else`)
-  - `while cond { ... }`
-  - `fn name(p1, p2) { ... }`
-  - `return expr` / `return`
+- **Control Flow & Unsupported Constructs:** `if cond { ... }` / `else { ... }`, `while cond { ... }`, `fn name(p1, p2) { ... }`, `return expr` / `return`. Explicitly unsupported: `for`, `elif`/`else if`, `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax, and floats.
 - **Built-ins:** `print(...)` (keyword-aliasable via `kw_print`), `len(seq)`, `push(list, val)` (mutates in place, returns `null`), `slice(seq, start, end)` (non-negative clamped `[start:end]`), `str(x)`, `int(s)`, `read_line()`, `read_int()`.
 
 ---
 
-## 3. Variant Space & Easy vs. Hard Presets
-A deterministic RNG `random.Random(seed)` produces a `VariantConfig` JSON + a rendered 1-page markdown spec (~45 lines, < 2,500 chars) from [SPEC_TEMPLATE.md](./SPEC_TEMPLATE.md).
+## 3. Variant Space, Collision Guardrails & Easy vs. Hard Presets
+A deterministic RNG `random.Random(seed)` produces a `VariantConfig` + a rendered 1-page markdown spec (~50 lines, < 3,000 chars) from [SPEC_TEMPLATE.md](./SPEC_TEMPLATE.md).
 
-### What Can Vary
-| Dimension | Easy Variant | Hard Variant | Collision Guarantees |
-| --- | --- | --- | --- |
-| **Keywords** (`kw_var`, `kw_fn`, `kw_return`, `kw_if`, `kw_else`, `kw_while`, `kw_print`, `kw_true`, `kw_false`) | Sampled uniquely from clean pools (e.g. `bind`/`make`/`keep`, `func`/`proc`, `give`/`ret`, `when`/`check`, `otherwise`/`alt`, `spin`/`whilst`, `emit`/`show`, `yes`/`no`) | Same randomized keyword sampling across a wider pool | Disjoint across all roles; never matches builtin names (`len`, `push`, `slice`, `str`, `int`, `read_line`, `read_int`) or task identifiers |
-| **Logical ops** (`op_and`, `op_or`, `op_not`) | Word keywords (`and`/`or`/`not` or randomized words like `both`/`either`/`flip`) | Word or symbolic (`&&`/`||`/`!`) | Never collides with keywords or arithmetic symbols |
-| **Comparison & arithmetic ops** (`op_eq`, `op_ne`, `op_div`, `op_mod`) | Fixed symbols (`==`, `!=`, `/`, `%`) | Randomized from `eq`/`===`/`==`, `<>`/`neq`/`!=`, `div`/`/`, `mod`/`%` | Word ops (`eq`, `neq`, `div`, `mod`) reserved from identifier/keyword pools |
-| **Comment style** | `#` | Randomized from `#`, `//`, `;;`, `%%` | Never `--` (avoids `- -x` clashes); `//` never used for division |
-| **Block syntax** | `braces` (`{` ... `}`) or `indent` (`:` + 4-space indent) | Randomized across `braces`, `indent`, and `keywords` (`begin`/`end` or `do`/`done`) | Exact line/indent stack in lexer; `block_open`/`block_close` reserved |
-| **Argument & assignment order** | `target_first` (`kw_var x = expr`; `push(list, val)`, `slice(seq, a, b)`) | Can flip `assign_order` (`value_first`: `kw_var expr -> x` / `expr -> xs[i]`) and/or `builtin_arg_order` (`value_first`: `push(val, list)`, `slice(a, b, seq)`) | `->` is unused elsewhere in expressions |
+### Easy vs. Hard Presets
+| Dimension | Easy Variant | Hard Variant |
+| --- | --- | --- |
+| **Keywords** (`kw_var`, `kw_fn`, `kw_return`, `kw_if`, `kw_else`, `kw_while`, `kw_print`, `kw_true`, `kw_false`) | Sampled without collision from keyword pools (e.g. `bind`/`make`/`keep`, `func`/`proc`, `give`/`yield`, `when`/`check`, `otherwise`/`alt`, `spin`/`whilst`, `emit`/`show`, `verity`/`falsity`) | Same randomized keyword sampling across pools |
+| **Built-in helper names** (`fn_len`, `fn_push`, `fn_slice`, `fn_str`, `fn_int`, `fn_read_line`, `fn_read_int`) | **Fixed** (`len`, `push`, `slice`, `str`, `int`, `read_line`, `read_int`) | **Varied** uniquely from alias pools (e.g. `extent`/`size`, `tack`/`append_val`, `crop`/`subseq`, `totext`/`as_str`, `tonum`/`parse_int`, `pull_line`/`next_line`, `pull_num`/`next_int`) |
+| **Logical ops** (`op_and`, `op_or`, `op_not`) | Word keywords (`and`/`or`/`not` or randomized words like `both`/`either`/`flip`) | Word or symbolic (`&&`/`||`/`!`) |
+| **Comparison & arithmetic ops** (`op_eq`, `op_ne`, `op_div`, `op_mod`) | Fixed symbols (`==`, `!=`, `/`, `%`) | Randomized from `eq`/`===`/`==`, `<>`/`neq`/`!=`, `div`/`/`, `mod`/`%` |
+| **Comment style** | `#` | Randomized from `#`, `//`, `;;`, `%%` (never `--`; `//` never used for division) |
+| **Block syntax** | `braces` (`{` ... `}`) or `indent` (`:` + 4-space indent) | Randomized across `braces`, `indent`, and `keywords` (`begin`/`end` or `do`/`done`) |
+| **Argument & assignment order** | `target_first` (`kw_var x = expr`; `push(list, val)`, `slice(seq, a, b)`) | Can flip `assign_order` (`value_first`: `kw_var expr -> x` / `expr -> xs[i]`) and/or `builtin_arg_order` (`value_first`: `fn_push(val, list)`, `fn_slice(a, b, seq)`) |
+
+### Strict Collision Prevention Rules
+1. Every word token across `keywords`, `word operators`, `block delimiters`, and `built-in aliases` in a variant is sampled strictly without replacement (pairwise disjoint, never `"null"`).
+2. All generator pools exclude common variable/function names, **and** the generator filters every candidate token against `TASK_RESERVED_NAMES` (the exact set of all identifiers appearing in task prompts, starter code, and reference ASTs, plus common defaults `i`, `j`, `k`, `n`, `m`, `x`, `y`, `a`, `b`, `c`, `s`, `xs`, `res`, `out`, `ans`, `total`, `count`, `idx`, `arr`, `lst`, `item`, `val`, `flag`, `found`, `ok`, `solve`, `main`). Phase 2/3 tests assert zero collisions across generated variants.
 
 > [!NOTE]
-> Why we vary `assign_order` and `builtin_arg_order` instead of reversing `(p1, p2)` vs `fn(a2, a1)` on user functions: flipping user-call argument order relative to the header would create unnatural bugs even for human readers, whereas `value -> var`, `push(val, list)`, and `slice(start, end, seq)` are common across real languages and directly catch Python memorization without obscuring algorithm logic.
+> Why we vary `assign_order` and built-in argument order instead of reversing `(p1, p2)` vs `fn(a2, a1)` on user functions: flipping call arguments relative to parameter declarations would distort recursive algorithms for human readers, whereas `expr -> var`, `push(val, list)`, and `slice(start, end, seq)` match real language differences and catch Python memorization without obscuring problem logic.
 
 ---
 
