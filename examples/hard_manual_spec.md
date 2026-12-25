@@ -18,9 +18,9 @@
 - Scope: top-level variables are global; assignments inside functions create or update locals only.
 
 ## 4. Operators (lowest to highest precedence)
-1. Logical OR: `||` (short-circuiting)
-2. Logical AND: `&&` (short-circuiting)
-3. Logical NOT: `! <expr>`
+1. Logical OR: `||` (short-circuiting, returns `verity`/`falsity`)
+2. Logical AND: `&&` (short-circuiting, returns `verity`/`falsity`)
+3. Logical NOT: `! <expr>` (returns `verity`/`falsity`)
 4. Comparisons (do NOT chain): `eq` (equal), `<>` (not equal), `<`, `<=`, `>`, `>=`. Cross-type `eq` returns `falsity` and `<>` returns `verity` (e.g. `1 eq verity` and `"1" eq 1` are `falsity`); lists compare recursively. Ordering (`<`, `<=`, `>`, `>=`) allows only two `int`s or two `str`s and errors otherwise.
 5. Add / Subtract / String join: `+`, `-` (`+` adds two `int`s or joins two `str`s; mixed types error).
 6. Multiply / Floor-Div / Modulo: `*`, `div` (floor division toward -infinity: `7 div 2` is `3`, `-7 div 2` is `-4`), `mod` (`-7 mod 2` is `1`; zero divisor raises a runtime error).
