@@ -23,6 +23,16 @@ from invented_lang import (
     render_task_prompt,
     tokenize,
 )
+from invented_lang.task_catalog import (
+    _PY_T01,
+    _PY_T02,
+    _PY_T03,
+    _PY_T04,
+    _PY_T05,
+    _PY_T06,
+    _PY_T07,
+    _PY_T08,
+)
 
 
 def _type_tag(val: Any) -> Any:
@@ -129,60 +139,22 @@ def _py_f08(xs: list[Any]) -> list[Any]:
     return out
 
 
-def _py_t01(nums: list[int], limit: int) -> list[int]:
-    return [x for x in nums if x % 2 == 0 and x <= limit]
+def _exec_py_fn(code: str, fn_name: str):
+    ns: dict[str, Any] = {}
+    exec(compile(code, f"<{fn_name}>", "exec"), ns)
+    return ns[fn_name]
 
 
-def _py_t02(nums: list[int], lo: int, hi: int) -> int:
-    return sum(1 for x in nums if lo <= x <= hi)
-
-
-def _py_t03(n: int) -> list[str]:
-    out = []
-    for i in range(1, n + 1):
-        if i % 6 == 0:
-            out.append("six")
-        elif i % 2 == 0:
-            out.append("two")
-        elif i % 3 == 0:
-            out.append("three")
-        else:
-            out.append(str(i))
-    return out
-
-
-def _py_t04(n: int) -> int:
-    steps = 0
-    while n > 1:
-        n = n // 2 if n % 2 == 0 else 3 * n + 1
-        steps += 1
-    return steps
-
-
-def _py_t05(s: str) -> bool:
-    return s == s[::-1]
-
-
-def _py_t06(xs: list[int], pat: list[int]) -> int:
-    if not pat:
-        return 0
-    for i in range(len(xs) - len(pat) + 1):
-        if xs[i : i + len(pat)] == pat:
-            return i
-    return -1
-
-
-def _py_t07(n: int) -> list[int]:
-    if n <= 0:
-        return []
-    out = [0, 1]
-    while len(out) < n:
-        out.append(out[-1] + out[-2])
-    return out[:n]
-
-
-def _py_t08(grid: list[list[int]]) -> list[int]:
-    return [sum(v for v in row if v > 0) for row in grid]
+PY_SNIPPETS = {
+    "t01_bounded_evens": _PY_T01,
+    "t02_count_in_range": _PY_T02,
+    "t03_tag_numbers": _PY_T03,
+    "t04_collatz_steps": _PY_T04,
+    "t05_is_palindrome": _PY_T05,
+    "t06_find_seq": _PY_T06,
+    "t07_fib_seq": _PY_T07,
+    "t08_row_pos_sums": _PY_T08,
+}
 
 
 PY_ORACLES = {
@@ -202,14 +174,6 @@ PY_ORACLES = {
     "f06_binary_search": _py_f06,
     "f07_reverse_list": _py_f07,
     "f08_unique_items": _py_f08,
-    "t01_bounded_evens": _py_t01,
-    "t02_count_in_range": _py_t02,
-    "t03_tag_numbers": _py_t03,
-    "t04_collatz_steps": _py_t04,
-    "t05_is_palindrome": _py_t05,
-    "t06_find_seq": _py_t06,
-    "t07_fib_seq": _py_t07,
-    "t08_row_pos_sums": _py_t08,
 }
 
 
@@ -246,9 +210,15 @@ class TaskCatalogTests(unittest.TestCase):
         self.assertEqual(diff_counts, {"easy": 8, "medium": 8, "hard": 8})
 
     def test_expected_outputs_match_independent_python_oracles(self) -> None:
-        self.assertEqual(set(PY_ORACLES), set(TASKS_BY_ID))
+        self.assertEqual(set(PY_ORACLES) | set(PY_SNIPPETS), set(TASKS_BY_ID))
         for task in TASKS:
-            oracle = PY_ORACLES[task.task_id]
+            if task.task_type == "translate":
+                snippet = PY_SNIPPETS[task.task_id]
+                self.assertEqual(task.python_source, snippet)
+                assert task.entry_fn is not None
+                oracle = _exec_py_fn(snippet, task.entry_fn)
+            else:
+                oracle = PY_ORACLES[task.task_id]
             with self.subTest(task=task.task_id):
                 for idx, tc in enumerate(task.test_cases):
                     if task.entry_fn is None:
@@ -382,9 +352,20 @@ class TaskCatalogTests(unittest.TestCase):
                     prompt = render_task_prompt(task, cfg)
                     self.assertNotIn("{{", prompt)
                     self.assertNotIn("}}", prompt)
+                    if task.entry_fn is not None:
+                        self.assertIn("Do not add top-level calls", prompt)
+                    else:
+                        self.assertNotIn("Do not add top-level calls", prompt)
                     if task.buggy_base_source is not None:
                         code = prompt.split("```\n", 1)[1].split("\n```", 1)[0]
                         parse(tokenize(code, cfg), cfg)
+
+        # Function tasks grade return value only and log any extra stdout
+        w02 = TASKS_BY_ID["w02_sum_positives"]
+        with_extra_print = render_base_source(w02.reference_base_source + "\nprint(sum_pos([1, -2, 3]))\n", HARD_MANUAL_01)
+        res_extra = evaluate_solution(with_extra_print, w02, HARD_MANUAL_01)
+        self.assertTrue(res_extra.passed, msg=res_extra.detail)
+        self.assertEqual(res_extra.extra_stdout, "4\n")
 
         # Ensure grader uses canonical_eq rather than Python == (1 vs true, [] cycle safety)
         t_bool = TASKS_BY_ID["t05_is_palindrome"]

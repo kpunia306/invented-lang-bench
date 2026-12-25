@@ -1,0 +1,356 @@
+"""Phase 4 benchmark prompt builder, code extractor, JSONL logger, and multi-trial runner."""
+
+from collections import Counter, defaultdict
+from dataclasses import asdict
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import time
+from typing import Any, Callable, Sequence
+import uuid
+
+import httpx
+
+from .llm_client import LLMClientError, LLMConfig, chat_completion
+from .python_baseline import evaluate_python_solution, render_python_prompt
+from .renderer import render_spec
+from .task_catalog import TASKS
+from .tasks import TaskEvalResult, TaskSpec, evaluate_solution, render_task_prompt
+from .variant import VariantConfig
+
+_FENCED_BLOCK_RE = re.compile(r"```([A-Za-z0-9_+-]*)[ \t]*\r?\n(.*?)```", re.DOTALL)
+_INLINE_FENCE_RE = re.compile(r"```([^\n`]+)```")
+_NON_CODE_LANGS = frozenset({"output", "expected", "console"})
+
+
+def extract_code_block(raw_reply: str, *, mode: str = "invented") -> str | None:
+    """Extract the final closed fenced code block from a model reply, or None if missing."""
+    matches = _FENCED_BLOCK_RE.findall(raw_reply)
+    non_empty = [(lang.strip().lower(), body.strip("\r\n")) for lang, body in matches if body.strip()]
+    if non_empty:
+        if mode == "python":
+            py_blocks = [body for lang, body in non_empty if lang in {"python", "py", "python3"}]
+            if py_blocks:
+                return py_blocks[-1]
+        code_blocks = [body for lang, body in non_empty if lang not in _NON_CODE_LANGS]
+        return code_blocks[-1] if code_blocks else non_empty[-1][1]
+
+    inline_matches = [m.strip() for m in _INLINE_FENCE_RE.findall(raw_reply) if m.strip()]
+    if inline_matches:
+        return inline_matches[-1]
+    return None
+
+
+def build_prompt_messages(
+    task: TaskSpec,
+    cfg: VariantConfig | None,
+    *,
+    mode: str = "invented",
+    include_spec: bool = True,
+) -> tuple[list[dict[str, str]], str]:
+    """Construct chat messages and combined user prompt (with full variant spec when invented)."""
+    if mode == "python":
+        system_msg = (
+            "You are a precise coding assistant. Reply with a single ```python fenced code block "
+            "containing only valid Python 3 code matching the instructions."
+        )
+        user_msg = render_python_prompt(task)
+    elif mode == "invented":
+        if cfg is None:
+            raise ValueError("VariantConfig is required for invented mode")
+        system_msg = (
+            "You are a precise coding assistant. Follow the provided language specification strictly "
+            "and reply with a single fenced code block containing valid code in that language."
+        )
+        task_text = render_task_prompt(task, cfg)
+        if include_spec:
+            spec_text = render_spec(cfg).rstrip("\n")
+            user_msg = f"{spec_text}\n\n---\n\n{task_text}"
+        else:
+            user_msg = task_text
+    else:
+        raise ValueError(f"Unsupported benchmark mode: {mode!r}")
+
+    messages = [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": user_msg},
+    ]
+    return messages, user_msg
+
+
+def run_trial(
+    task: TaskSpec,
+    *,
+    llm_cfg: LLMConfig,
+    cfg: VariantConfig | None,
+    seed: int | None,
+    mode: str = "invented",
+    trial: int = 0,
+    temperature: float = 0.6,
+    llm_seed: int | None = None,
+    include_spec: bool = True,
+    step_limit: int = 10_000,
+    eval_timeout_sec: float = 1.0,
+    use_cache: bool = True,
+    run_id: str = "",
+    client: httpx.Client | None = None,
+    python_approver: Callable[[str, TaskSpec], bool] | None = None,
+    allow_unapproved_python: bool = False,
+) -> dict[str, Any]:
+    """Execute one model call + evaluation trial and return one complete JSONL-serializable log record."""
+    if mode == "invented" and not include_spec:
+        # Phase 5 uses include_spec=False as a control; in Phase 4 include_spec defaults to True.
+        pass
+
+    messages, user_prompt = build_prompt_messages(task, cfg, mode=mode, include_spec=include_spec)
+    variant_dict = asdict(cfg) if cfg is not None else None
+    base_record: dict[str, Any] = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "run_id": run_id,
+        "mode": mode,
+        "task_id": task.task_id,
+        "task_type": task.task_type,
+        "task_difficulty": task.difficulty,
+        "trial": trial,
+        "model": llm_cfg.model,
+        "base_url": llm_cfg.base_url,
+        "temperature": temperature,
+        "max_tokens": llm_cfg.max_tokens,
+        "seed": seed,
+        "variant_difficulty": cfg.difficulty if cfg is not None else None,
+        "llm_seed": llm_seed,
+        "include_spec": include_spec,
+        "variant": variant_dict,
+        "prompt": user_prompt,
+        "prompt_messages": messages,
+    }
+
+    try:
+        resp = chat_completion(
+            llm_cfg,
+            messages,
+            temperature=temperature,
+            trial=trial,
+            llm_seed=llm_seed,
+            use_cache=use_cache,
+            client=client,
+        )
+    except LLMClientError as exc:
+        return {
+            **base_record,
+            "raw_reply": "",
+            "finish_reason": None,
+            "extracted_code": None,
+            "passed": False,
+            "passed_cases": 0,
+            "total_cases": len(task.test_cases),
+            "error_type": "api_error",
+            "detail": str(exc),
+            "extra_stdout": "",
+            "max_steps": 0,
+            "total_steps": 0,
+            "usage": {},
+            "cache_hit": False,
+            "llm_elapsed_sec": 0.0,
+            "eval_elapsed_sec": 0.0,
+        }
+
+    extracted = extract_code_block(resp.content, mode=mode)
+    t_eval = time.monotonic()
+    if extracted is None:
+        detail = "no fenced code block found in reply"
+        if resp.finish_reason == "length":
+            detail = "reply cut off at max_tokens before closing code fence"
+        eval_res = TaskEvalResult(False, 0, len(task.test_cases), "no_code_found", detail, 0, 0, "")
+    elif mode == "invented":
+        assert cfg is not None
+        eval_res = evaluate_solution(
+            extracted,
+            task,
+            cfg,
+            step_limit=step_limit,
+            timeout_sec=eval_timeout_sec,
+        )
+    else:
+        eval_res = evaluate_python_solution(
+            extracted,
+            task,
+            timeout_sec=eval_timeout_sec,
+            approver=python_approver,
+            allow_unapproved=allow_unapproved_python,
+        )
+    eval_elapsed = time.monotonic() - t_eval
+
+    return {
+        **base_record,
+        "raw_reply": resp.content,
+        "finish_reason": resp.finish_reason,
+        "extracted_code": extracted,
+        "passed": eval_res.passed,
+        "passed_cases": eval_res.passed_cases,
+        "total_cases": eval_res.total_cases,
+        "error_type": eval_res.error_type,
+        "detail": eval_res.detail,
+        "extra_stdout": eval_res.extra_stdout,
+        "max_steps": eval_res.max_steps,
+        "total_steps": eval_res.total_steps,
+        "usage": resp.usage,
+        "cache_hit": resp.cache_hit,
+        "llm_elapsed_sec": round(resp.elapsed_sec, 4),
+        "eval_elapsed_sec": round(eval_elapsed, 4),
+    }
+
+
+def run_benchmark(
+    tasks: Sequence[TaskSpec] = TASKS,
+    *,
+    llm_cfg: LLMConfig,
+    cfg: VariantConfig | None,
+    seed: int | None,
+    mode: str = "invented",
+    trials: int = 3,
+    temperature: float = 0.6,
+    llm_seed: int | None = None,
+    include_spec: bool = True,
+    step_limit: int = 10_000,
+    eval_timeout_sec: float = 1.0,
+    use_cache: bool = True,
+    log_path: Path | str | None = None,
+    client: httpx.Client | None = None,
+    python_approver: Callable[[str, TaskSpec], bool] | None = None,
+    allow_unapproved_python: bool = False,
+    progress_fn: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Run multiple trials per task, writing each record immediately to log_path if provided."""
+    if trials <= 0:
+        raise ValueError(f"trials must be >= 1, got {trials}")
+    if mode == "invented" and cfg is None:
+        raise ValueError("cfg is required for mode='invented'")
+
+    run_id = uuid.uuid4().hex[:12]
+    records: list[dict[str, Any]] = []
+    log_file = None
+    if log_path is not None:
+        lp = Path(log_path)
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        log_file = lp.open("a", encoding="utf-8")
+
+    try:
+        for task in tasks:
+            for trial in range(trials):
+                rec = run_trial(
+                    task,
+                    llm_cfg=llm_cfg,
+                    cfg=cfg,
+                    seed=seed,
+                    mode=mode,
+                    trial=trial,
+                    temperature=temperature,
+                    llm_seed=llm_seed,
+                    include_spec=include_spec,
+                    step_limit=step_limit,
+                    eval_timeout_sec=eval_timeout_sec,
+                    use_cache=use_cache,
+                    run_id=run_id,
+                    client=client,
+                    python_approver=python_approver,
+                    allow_unapproved_python=allow_unapproved_python,
+                )
+                records.append(rec)
+                if log_file is not None:
+                    log_file.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    log_file.flush()
+                if progress_fn is not None:
+                    progress_fn(rec)
+    finally:
+        if log_file is not None:
+            log_file.close()
+
+    return records
+
+
+def summarize_records(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate pass/trial counts by task, task_type, difficulty, and error_type."""
+    by_task: dict[str, dict[str, Any]] = {}
+    by_type: dict[str, dict[str, int]] = defaultdict(lambda: {"passed": 0, "total": 0})
+    by_diff: dict[str, dict[str, int]] = defaultdict(lambda: {"passed": 0, "total": 0})
+    errors: Counter[str] = Counter()
+
+    for rec in records:
+        tid = rec["task_id"]
+        ttype = rec["task_type"]
+        tdiff = rec["task_difficulty"]
+        passed = bool(rec["passed"])
+        err = rec["error_type"]
+
+        entry = by_task.setdefault(
+            tid,
+            {
+                "task_id": tid,
+                "task_type": ttype,
+                "task_difficulty": tdiff,
+                "passed": 0,
+                "total": 0,
+                "errors": Counter(),
+            },
+        )
+        entry["total"] += 1
+        by_type[ttype]["total"] += 1
+        by_diff[tdiff]["total"] += 1
+        if passed:
+            entry["passed"] += 1
+            by_type[ttype]["passed"] += 1
+            by_diff[tdiff]["passed"] += 1
+        entry["errors"][err] += 1
+        errors[err] += 1
+
+    for entry in by_task.values():
+        entry["errors"] = dict(entry["errors"])
+
+    total_passed = sum(1 for r in records if r["passed"])
+    total_trials = len(records)
+    tasks_any_pass = sum(1 for e in by_task.values() if e["passed"] > 0)
+    tasks_all_pass = sum(1 for e in by_task.values() if e["passed"] == e["total"] and e["total"] > 0)
+
+    return {
+        "total_passed": total_passed,
+        "total_trials": total_trials,
+        "tasks_count": len(by_task),
+        "tasks_any_pass": tasks_any_pass,
+        "tasks_all_pass": tasks_all_pass,
+        "by_task": list(by_task.values()),
+        "by_type": dict(by_type),
+        "by_difficulty": dict(by_diff),
+        "errors": dict(errors),
+    }
+
+
+def format_summary_table(records: Sequence[dict[str, Any]]) -> str:
+    """Format multi-trial counts and error breakdown as plain text."""
+    s = summarize_records(records)
+    lines = [
+        f"Trials passed: {s['total_passed']}/{s['total_trials']} | "
+        f"Tasks >=1 pass: {s['tasks_any_pass']}/{s['tasks_count']} | "
+        f"Tasks all pass: {s['tasks_all_pass']}/{s['tasks_count']}",
+        "",
+        "Task                      Type       Diff    Pass/Trials  Errors",
+        "------------------------  ---------  ------  -----------  ------------------------------",
+    ]
+    for e in s["by_task"]:
+        err_str = ", ".join(f"{k}={v}" for k, v in sorted(e["errors"].items()) if k != "passed") or "-"
+        lines.append(
+            f"{e['task_id']:<24}  {e['task_type']:<9}  {e['task_difficulty']:<6}  "
+            f"{e['passed']}/{e['total']:<9}  {err_str}"
+        )
+    lines.append("")
+    lines.append(
+        "By type: "
+        + ", ".join(f"{k}={v['passed']}/{v['total']}" for k, v in sorted(s["by_type"].items()))
+    )
+    lines.append(
+        "By difficulty: "
+        + ", ".join(f"{k}={v['passed']}/{v['total']}" for k, v in sorted(s["by_difficulty"].items()))
+    )
+    lines.append("Outcome counts: " + ", ".join(f"{k}={v}" for k, v in sorted(s["errors"].items())))
+    return "\n".join(lines)

@@ -44,6 +44,7 @@ if n <= 0 {
             "Write a function `sum_pos(xs)` that returns the sum of all strictly positive integers (`> 0`) "
             "in integer list `xs`.\n"
             "If there are no positive numbers, return `0`.\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="sum_pos",
@@ -112,6 +113,7 @@ if n <= 0 {
         prompt_template=(
             "Write a function `keep_above(nums, limit)` that returns a new list containing only the "
             "elements of integer list `nums` that are strictly greater than `limit`, in their original order.\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="keep_above",
@@ -183,6 +185,7 @@ if n <= 0 {
             "Write a function `gcd_val(a, b)` that returns the non-negative greatest common divisor "
             "of integers `a` and `b` using the Euclidean algorithm.\n"
             "If both `a` and `b` are `0`, return `0`.\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="gcd_val",
@@ -220,6 +223,7 @@ fn gcd_val(a, b) {
             "`[value, count]` pairs for each maximal run of adjacent equal elements (remember values of "
             "different types such as `1`, `\"1\"`, and `{{kw_true}}` are NOT equal).\n"
             "For example, `[1, 1, 2, 1]` yields `[[1, 2], [2, 1], [1, 1]]`, and `[]` yields `[]`.\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="rle_pairs",
@@ -265,6 +269,7 @@ fn rle_pairs(xs) {
             "Write a function `merge_sorted(xs, ys)` that merges two ascending sorted integer lists "
             "`xs` and `ys` into one ascending sorted list containing all elements from both lists "
             "(keeping duplicates).\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="merge_sorted",
@@ -314,6 +319,7 @@ FIX_TASKS: tuple[TaskSpec, ...] = (
             "It must return how many elements of list `xs` equal `target` (different types such as `1` and "
             "`{{kw_true}}` are NOT equal).\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="count_matches",
@@ -360,6 +366,7 @@ fn count_matches(xs, target) {
             "For an integer list `xs`, it must return the largest integer in `xs` (which may be negative), "
             "or `null` if `xs` is empty.\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="max_val",
@@ -454,6 +461,7 @@ print(total)
             "It must return a list containing the first `k` elements of `xs`, `[]` if `k <= 0`, "
             "or a list with all elements of `xs` if `k >= {{fn_len}}(xs)`.\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="take_prefix",
@@ -492,6 +500,7 @@ fn take_prefix(xs, k) {
             "`a {{op_div}} b` toward negative infinity and `r` is remainder `a {{op_mod}} b` "
             "(for example, `div_parts(-7, 2)` returns `\"-4 r 1\"`).\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="div_parts",
@@ -532,6 +541,7 @@ fn div_parts(a, b) {
             "Given an ascending sorted integer list `xs` and integer `target`, it must return the 0-based "
             "index of `target` in `xs`, or `-1` if `target` is not present.\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="bin_search",
@@ -590,6 +600,7 @@ fn bin_search(xs, target) {
             "Fix the function `reverse_list(xs)` below without changing its name or parameters.\n"
             "It must return a list containing all elements of `xs` in reverse order.\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="reverse_list",
@@ -638,6 +649,7 @@ fn reverse_list(xs) {
             "list containing each distinct element of `xs` once in order of first appearance (different "
             "types such as `1`, `\"1\"`, and `{{kw_true}}` are distinct).\n\n"
             "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="unique_items",
@@ -803,6 +815,7 @@ TRANSLATE_TASKS: tuple[TaskSpec, ...] = (
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T01.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="bounded_evens",
@@ -836,6 +849,7 @@ fn bounded_evens(nums, limit) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T02.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="count_in_range",
@@ -869,6 +883,7 @@ fn count_in_range(nums, lo, hi) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T03.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="tag_numbers",
@@ -911,6 +926,7 @@ fn tag_numbers(n) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T04.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="collatz_steps",
@@ -944,6 +960,7 @@ fn collatz_steps(n) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T05.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="is_palindrome",
@@ -978,6 +995,7 @@ fn is_palindrome(s) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T06.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="find_seq",
@@ -1013,6 +1031,7 @@ fn find_seq(xs, pat) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T07.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="fib_seq",
@@ -1049,6 +1068,7 @@ fn fib_seq(n) {
         prompt_template=(
             "Translate this Python function into the specified language without changing its name or parameters.\n\n"
             f"```python\n{_PY_T08.rstrip()}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
         ),
         entry_fn="row_pos_sums",

@@ -61,10 +61,11 @@ class TaskEvalResult:
     passed: bool
     passed_cases: int
     total_cases: int
-    error_type: str  # "passed" | "no_code_found" | "syntax_error" | "runtime_error" | "timeout" | "step_limit" | "wrong_output"
+    error_type: str  # "passed" | "no_code_found" | "syntax_error" | "runtime_error" | "timeout" | "step_limit" | "wrong_output" | "approval_denied"
     detail: str
     max_steps: int
     total_steps: int
+    extra_stdout: str = ""
 
 
 def render_task_prompt(task: TaskSpec, cfg: VariantConfig) -> str:
@@ -104,6 +105,19 @@ def render_task_prompt(task: TaskSpec, cfg: VariantConfig) -> str:
     return text
 
 
+def _format_extra_stdout(entries: list[tuple[int, str]]) -> str:
+    if not entries:
+        return ""
+    texts = [s for _, s in entries]
+    if len(set(texts)) == 1:
+        return texts[0]
+    parts: list[str] = []
+    for idx, s in entries:
+        tail = "" if s.endswith("\n") else "\n"
+        parts.append(f"[case {idx}] {s}{tail}")
+    return "".join(parts)
+
+
 def evaluate_solution(
     source: str,
     task: TaskSpec,
@@ -124,6 +138,7 @@ def evaluate_solution(
     passed_cases = 0
     max_steps = 0
     total_steps = 0
+    extra_entries: list[tuple[int, str]] = []
 
     for idx, tc in enumerate(task.test_cases):
         try:
@@ -138,16 +153,30 @@ def evaluate_solution(
             )
             max_steps = max(max_steps, res.steps)
             total_steps += res.steps
-            stdout_ok = res.stdout == tc.expected_stdout
-            return_ok = True if task.entry_fn is None else canonical_eq(res.return_value, tc.expected_return)
+            if task.entry_fn is None:
+                stdout_ok = res.stdout == tc.expected_stdout
+                return_ok = True
+            else:
+                if res.stdout:
+                    extra_entries.append((idx, res.stdout))
+                stdout_ok = True
+                return_ok = canonical_eq(res.return_value, tc.expected_return)
         except LangSyntaxError as exc:
-            return TaskEvalResult(False, passed_cases, total_cases, "syntax_error", f"case {idx}: {exc}", max_steps, total_steps)
+            return TaskEvalResult(
+                False, passed_cases, total_cases, "syntax_error", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
+            )
         except LangTimeoutError as exc:
-            return TaskEvalResult(False, passed_cases, total_cases, "timeout", f"case {idx}: {exc}", max_steps, total_steps)
+            return TaskEvalResult(
+                False, passed_cases, total_cases, "timeout", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
+            )
         except StepLimitError as exc:
-            return TaskEvalResult(False, passed_cases, total_cases, "step_limit", f"case {idx}: {exc}", max_steps, total_steps)
+            return TaskEvalResult(
+                False, passed_cases, total_cases, "step_limit", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
+            )
         except (LangRuntimeError, SpecLangError) as exc:
-            return TaskEvalResult(False, passed_cases, total_cases, "runtime_error", f"case {idx}: {exc}", max_steps, total_steps)
+            return TaskEvalResult(
+                False, passed_cases, total_cases, "runtime_error", f"case {idx}: {exc}", max_steps, total_steps, _format_extra_stdout(extra_entries)
+            )
 
         if not stdout_ok or not return_ok:
             if not stdout_ok:
@@ -159,11 +188,13 @@ def evaluate_solution(
                     got_s = "<unformattable>"
                 exp_s = format_val(tc.expected_return)
                 detail = f"case {idx}: expected return {exp_s}, got {got_s}"
-            return TaskEvalResult(False, passed_cases, total_cases, "wrong_output", detail, max_steps, total_steps)
+            return TaskEvalResult(
+                False, passed_cases, total_cases, "wrong_output", detail, max_steps, total_steps, _format_extra_stdout(extra_entries)
+            )
 
         passed_cases += 1
 
-    return TaskEvalResult(True, passed_cases, total_cases, "passed", "ok", max_steps, total_steps)
+    return TaskEvalResult(True, passed_cases, total_cases, "passed", "ok", max_steps, total_steps, _format_extra_stdout(extra_entries))
 
 
 def collect_task_identifiers(task: TaskSpec) -> set[str]:
