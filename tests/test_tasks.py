@@ -209,6 +209,19 @@ class TaskCatalogTests(unittest.TestCase):
                 self.assertIsNone(task.python_source)
         self.assertEqual(diff_counts, {"easy": 8, "medium": 8, "hard": 8})
 
+        def _has_bool(v: Any) -> bool:
+            if type(v) is bool:
+                return True
+            return type(v) is list and any(_has_bool(x) for x in v)
+
+        for tid in ("w07_rle_compress", "f01_count_matches", "f08_unique_items"):
+            t = TASKS_BY_ID[tid]
+            self.assertNotIn("kw_true", t.prompt_template)
+            self.assertIn('"1"', t.prompt_template)
+            all_vals = [v for tc in t.test_cases for v in (*tc.call_args, tc.expected_return)]
+            self.assertFalse(any(_has_bool(v) for v in all_vals), msg=f"{tid} still contains bool in test cases")
+            self.assertTrue(any(type(v) is list and "1" in v and 1 in v for tc in t.test_cases for v in tc.call_args))
+
     def test_expected_outputs_match_independent_python_oracles(self) -> None:
         self.assertEqual(set(PY_ORACLES) | set(PY_SNIPPETS), set(TASKS_BY_ID))
         for task in TASKS:

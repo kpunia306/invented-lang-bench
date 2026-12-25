@@ -139,6 +139,9 @@ class GraderAndRunnerTests(unittest.TestCase):
         self.assertIsNone(extract_code_block("```python\ndef f():\n    return 1"))  # unclosed
         self.assertIsNone(extract_code_block("Use `x + 1` in your code."))
         self.assertEqual(extract_code_block("```\nprint(1)\n```"), "print(1)")
+        self.assertEqual(extract_code_block("```language=variant-easy-0\nstore n = 1\n```"), "store n = 1")
+        self.assertEqual(extract_code_block("```lang: custom [v1] foo=bar\nemit(2)\n```"), "emit(2)")
+        self.assertEqual(extract_code_block("```language=python\nprint(3)\n```", mode="python"), "print(3)")
         multi = "First wrong:\n```\nreturn 0\n```\nFixed:\n```python\nreturn 1\n```\n```output\n1\n```"
         self.assertEqual(extract_code_block(multi, mode="python"), "return 1")
         self.assertEqual(extract_code_block("```\nlet x = 1\n```\n```output\n1\n```", mode="invented"), "let x = 1")

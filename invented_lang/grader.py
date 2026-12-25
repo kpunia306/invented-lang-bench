@@ -19,7 +19,7 @@ from .task_catalog import TASKS
 from .tasks import TaskEvalResult, TaskSpec, evaluate_solution, render_task_prompt
 from .variant import VariantConfig
 
-_FENCED_BLOCK_RE = re.compile(r"```([A-Za-z0-9_+-]*)[ \t]*\r?\n(.*?)```", re.DOTALL)
+_FENCED_BLOCK_RE = re.compile(r"```([^\r\n`]*)\r?\n(.*?)```", re.DOTALL)
 _INLINE_FENCE_RE = re.compile(r"```([^\n`]+)```")
 _NON_CODE_LANGS = frozenset({"output", "expected", "console"})
 
@@ -30,7 +30,11 @@ def extract_code_block(raw_reply: str, *, mode: str = "invented") -> str | None:
     non_empty = [(lang.strip().lower(), body.strip("\r\n")) for lang, body in matches if body.strip()]
     if non_empty:
         if mode == "python":
-            py_blocks = [body for lang, body in non_empty if lang in {"python", "py", "python3"}]
+            py_blocks = [
+                body
+                for lang, body in non_empty
+                if (lang.split("=", 1)[-1].strip() if "=" in lang else lang) in {"python", "py", "python3"}
+            ]
             if py_blocks:
                 return py_blocks[-1]
         code_blocks = [body for lang, body in non_empty if lang not in _NON_CODE_LANGS]

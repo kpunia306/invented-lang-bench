@@ -221,7 +221,7 @@ fn gcd_val(a, b) {
         prompt_template=(
             "Write a function `rle_pairs(xs)` that run-length encodes list `xs`, returning a list of "
             "`[value, count]` pairs for each maximal run of adjacent equal elements (remember values of "
-            "different types such as `1`, `\"1\"`, and `{{kw_true}}` are NOT equal).\n"
+            "different types such as `1` and `\"1\"` are NOT equal).\n"
             "For example, `[1, 1, 2, 1]` yields `[[1, 2], [2, 1], [1, 1]]`, and `[]` yields `[]`.\n\n"
             "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
@@ -255,8 +255,8 @@ fn rle_pairs(xs) {
             HiddenTest(call_args=([],), expected_return=[]),
             HiddenTest(call_args=(["a", "a", "a"],), expected_return=[["a", 3]]),
             HiddenTest(
-                call_args=([1, True, 1, "1", "1", None, None],),
-                expected_return=[[1, 1], [True, 1], [1, 1], ["1", 2], [None, 2]],
+                call_args=([1, "1", "1", 1, None, None],),
+                expected_return=[[1, 1], ["1", 2], [1, 1], [None, 2]],
             ),
         ),
     ),
@@ -317,7 +317,7 @@ FIX_TASKS: tuple[TaskSpec, ...] = (
         prompt_template=(
             "Fix the function `count_matches(xs, target)` below without changing its name or parameters.\n"
             "It must return how many elements of list `xs` equal `target` (different types such as `1` and "
-            "`{{kw_true}}` are NOT equal).\n\n"
+            "`\"1\"` are NOT equal).\n\n"
             "```\n{{buggy_code}}\n```\n\n"
             "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
@@ -352,7 +352,7 @@ fn count_matches(xs, target) {
         test_cases=(
             HiddenTest(call_args=([1, 1, 2], 1), expected_return=2),
             HiddenTest(call_args=([5, 5, 5], 5), expected_return=3),
-            HiddenTest(call_args=([1, True, "1", 0, False], 1), expected_return=1),
+            HiddenTest(call_args=([1, "1", 0, 1, "0"], 1), expected_return=2),
             HiddenTest(call_args=([], 3), expected_return=0),
         ),
     ),
@@ -647,7 +647,7 @@ fn reverse_list(xs) {
         prompt_template=(
             "Fix the code below so that `unique_items(xs)` (keeping its name and parameter) returns a "
             "list containing each distinct element of `xs` once in order of first appearance (different "
-            "types such as `1`, `\"1\"`, and `{{kw_true}}` are distinct).\n\n"
+            "types such as `1` and `\"1\"` are distinct).\n\n"
             "```\n{{buggy_code}}\n```\n\n"
             "Do not add top-level calls or example prints.\n"
             "Return only a single code block in the specified language."
@@ -705,7 +705,7 @@ fn unique_items(xs) {
 """,
         test_cases=(
             HiddenTest(call_args=([1, 2, 2, 3, 2],), expected_return=[1, 2, 3]),
-            HiddenTest(call_args=([1, True, "1", 1, True],), expected_return=[1, True, "1"]),
+            HiddenTest(call_args=([1, "1", 1, "1", 2],), expected_return=[1, "1", 2]),
             HiddenTest(call_args=([4, 4, 4],), expected_return=[4]),
             HiddenTest(call_args=([],), expected_return=[]),
         ),

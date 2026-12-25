@@ -138,7 +138,7 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
         prompt=(
             "Write a Python 3 function `rle_pairs(xs)` that run-length encodes list `xs`, returning a list of "
             "`[value, count]` pairs for each maximal run of adjacent equal elements (values of different types "
-            "such as `1`, `\"1\"`, and `True` must NOT be treated as equal).\n"
+            "such as `1` and `\"1\"` are NOT equal).\n"
             "For example, `[1, 1, 2, 1]` yields `[[1, 2], [2, 1], [1, 1]]`, and `[]` yields `[]`.\n\n"
             "Do not add top-level calls or example prints.\n"
             "Return only a single `python` code block."
@@ -150,7 +150,7 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
             "    out = []\n"
             "    cur, cnt = xs[0], 1\n"
             "    for item in xs[1:]:\n"
-            "        if type(item) is type(cur) and item == cur:\n"
+            "        if item == cur:\n"
             "            cnt += 1\n"
             "        else:\n"
             "            out.append([cur, cnt])\n"
@@ -187,8 +187,8 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
         ),
         prompt=(
             "Fix the Python 3 function `count_matches(xs, target)` below without changing its name or parameters.\n"
-            "It must return how many elements of list `xs` equal `target` (different types such as `1` and `True` "
-            "must NOT be treated as equal).\n\n"
+            "It must return how many elements of list `xs` equal `target` (different types such as `1` and `\"1\"` "
+            "are NOT equal).\n\n"
             "```python\n"
             "def count_matches(xs, target):\n"
             "    hits = 0\n"
@@ -204,7 +204,7 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
         ),
         reference_python_source=(
             "def count_matches(xs, target):\n"
-            "    return sum(1 for x in xs if type(x) is type(target) and x == target)\n"
+            "    return sum(1 for x in xs if x == target)\n"
         ),
     ),
     "f02_max_val": PythonBaselineSpec(
@@ -430,7 +430,7 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
             "def contains(arr, val):\n"
             "    i = 0\n"
             "    while i < len(arr):\n"
-            "        if type(arr[i]) is type(val) and arr[i] == val:\n"
+            "        if arr[i] == val:\n"
             "            return True\n"
             "        else:\n"
             "            return False\n"
@@ -446,12 +446,12 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
         prompt=(
             "Fix the Python 3 code below so that `unique_items(xs)` (keeping its name and parameter) returns a "
             "list containing each distinct element of `xs` once in order of first appearance (different types "
-            "such as `1`, `\"1\"`, and `True` must be treated as distinct).\n\n"
+            "such as `1` and `\"1\"` are distinct).\n\n"
             "```python\n"
             "def contains(arr, val):\n"
             "    i = 0\n"
             "    while i < len(arr):\n"
-            "        if type(arr[i]) is type(val) and arr[i] == val:\n"
+            "        if arr[i] == val:\n"
             "            return True\n"
             "        else:\n"
             "            return False\n"
@@ -471,7 +471,7 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
             "def unique_items(xs):\n"
             "    out = []\n"
             "    for item in xs:\n"
-            "        if not any(type(item) is type(y) and item == y for y in out):\n"
+            "        if item not in out:\n"
             "            out.append(item)\n"
             "    return out\n"
         ),

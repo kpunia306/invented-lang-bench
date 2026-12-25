@@ -166,6 +166,8 @@ class VariantGeneratorTests(unittest.TestCase):
             self.assertNotEqual(cfg.kw_else, "ifnot")
             spec = render_spec(cfg)
             self.assertLess(len(spec), 4200)
+            self.assertIn("Top-level statements run directly", spec)
+            self.assertIn("no `main` function is called automatically", spec)
             body_lines = spec.split("## 7. Quick Example", 1)[0].splitlines()
             checks = [
                 ("kw_var", f"`{cfg.kw_var}`", ("declaration", "assignment")),

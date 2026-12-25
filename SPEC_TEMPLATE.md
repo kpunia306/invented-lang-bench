@@ -2,7 +2,7 @@
 
 ## 1. Comments, Lines & Blocks
 - Comments: start with `{{comment_prefix}}` and run to the end of the line.
-- Statements: one statement per line (newlines end statements; blank lines are ignored).
+- Statements: one statement per line (newlines end statements; blank lines are ignored). Top-level statements run directly from top to bottom; no `main` function is called automatically.
 - Blocks: {{block_rule}}
 
 ## 2. Types, Truthiness & Formatting
