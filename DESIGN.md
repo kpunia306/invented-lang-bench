@@ -26,13 +26,13 @@ Reference solutions in Phase 3 are written once in the fixed canonical **Base** 
 - **Variables & Scoping:** Top-level bindings are global; assignments inside functions create or update locals only (preventing global leakage across test calls). All assignments require `let`:
   - `let x = 10`
   - `let xs[0] = 99`
-- **Control Flow & Unsupported Constructs:** `if cond { ... }` / `else { ... }`, `while cond { ... }`, `fn name(p1, p2) { ... }`, `return expr` / `return`. Explicitly unsupported: `for`, `elif`/`else if`, `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax, and floats.
+- **Control Flow & Unsupported Constructs:** `if cond { ... }` / `else { ... }` (multi-line blocks), `while cond { ... }`, top-level `fn name(p1, p2) { ... }`, `return expr` / `return` (inside functions only). Explicitly unsupported: `for`, `elif`/`else if`, `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax, nested functions, and floats.
 - **Built-ins:** `print(...)` (keyword-aliasable via `kw_print`), `len(seq)`, `push(list, val)` (mutates in place, returns `null`), `slice(seq, start, end)` (non-negative clamped `[start:end]`), `str(x)`, `int(s)`, `read_line()`, `read_int()`.
 
 ---
 
 ## 3. Variant Space, Collision Guardrails & Easy vs. Hard Presets
-A deterministic RNG `random.Random(seed)` produces a `VariantConfig` + a rendered 1-page markdown spec (~50 lines, < 3,000 chars) from [SPEC_TEMPLATE.md](./SPEC_TEMPLATE.md).
+A deterministic RNG `random.Random(seed)` produces a `VariantConfig` + a rendered 1-page markdown spec (~55 lines, `< 4,200` chars / `< 1,100` tokens) from [SPEC_TEMPLATE.md](./SPEC_TEMPLATE.md).
 
 ### Easy vs. Hard Presets
 | Dimension | Easy Variant | Hard Variant |

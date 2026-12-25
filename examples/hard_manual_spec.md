@@ -28,12 +28,23 @@
 8. Indexing (0-based, `0 <= i < extent(seq)`): `<expr>[<index>]`
 
 ## 5. Control Flow, Functions & Unsupported Features
-- `when <cond> begin ... end`
-- `end otherwise begin ... end` (optional else branch after `when`)
-- `whilst <cond> begin ... end`
-- `proc name(p1, p2) begin ... end` (calls evaluate arguments left-to-right; falling off the end returns `null`)
-- `yield <expr>` (or bare `yield` to return `null`)
-- Not supported: `for` loops (use `whilst`), `elif`/`else if` (nest `when` inside `otherwise`), `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax (`xs.append(...)`, `s.split(...)`), or floating-point numbers.
+```
+when <cond> begin
+    <stmt>
+end otherwise begin
+    <stmt>
+end
+
+whilst <cond> begin
+    <stmt>
+end
+
+proc name(p1, p2) begin
+    <stmt>
+end
+```
+- `yield <expr>` (or bare `yield` for `null`; only inside `proc`). Calls evaluate args left-to-right; falling off returns `null`.
+- Not supported: `for`, `elif`/`else if` (nest `when` in `otherwise`), `break`, `continue`, `+=`/`-=`, dot/method syntax (`xs.append(...)`), nested functions, or floats.
 
 ## 6. Built-in Functions
 - `emit(a, ...)`: print 0+ values separated by `" "` with trailing `\n` (using canonical formatting above).

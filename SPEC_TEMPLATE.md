@@ -18,9 +18,9 @@
 - Scope: top-level variables are global; assignments inside functions create or update locals only.
 
 ## 4. Operators (lowest to highest precedence)
-1. Logical OR: `{{op_or}}` (short-circuiting)
-2. Logical AND: `{{op_and}}` (short-circuiting)
-3. Logical NOT: `{{op_not}} <expr>`
+1. Logical OR: `{{op_or}}` (short-circuiting, returns `bool`)
+2. Logical AND: `{{op_and}}` (short-circuiting, returns `bool`)
+3. Logical NOT: `{{op_not}} <expr>` (returns `bool`)
 4. Comparisons (do NOT chain): `{{op_eq}}` (equal), `{{op_ne}}` (not equal), `<`, `<=`, `>`, `>=`. Cross-type `{{op_eq}}` returns `{{kw_false}}` and `{{op_ne}}` returns `{{kw_true}}` (e.g. `1 {{op_eq}} {{kw_true}}` and `"1" {{op_eq}} 1` are `{{kw_false}}`); lists compare recursively. Ordering (`<`, `<=`, `>`, `>=`) allows only two `int`s or two `str`s and errors otherwise.
 5. Add / Subtract / String join: `+`, `-` (`+` adds two `int`s or joins two `str`s; mixed types error).
 6. Multiply / Floor-Div / Modulo: `*`, `{{op_div}}` (floor division toward -infinity: `7 {{op_div}} 2` is `3`, `-7 {{op_div}} 2` is `-4`), `{{op_mod}}` (`-7 {{op_mod}} 2` is `1`; zero divisor raises a runtime error).
@@ -28,12 +28,11 @@
 8. Indexing (0-based, `0 <= i < {{fn_len}}(seq)`): `<expr>[<index>]`
 
 ## 5. Control Flow, Functions & Unsupported Features
-- `{{if_syntax}}`
-- `{{else_syntax}}`
-- `{{while_syntax}}`
-- `{{fn_syntax}}` (calls evaluate arguments left-to-right; falling off the end returns `null`)
-- `{{kw_return}} <expr>` (or bare `{{kw_return}}` to return `null`)
-- Not supported: `for` loops (use `{{kw_while}}`), `elif`/`else if` (nest `{{kw_if}}` inside `{{kw_else}}`), `break`, `continue`, `+=`/`-=` compound assignments, dot/method syntax (`xs.append(...)`, `s.split(...)`), or floating-point numbers.
+```
+{{control_flow_syntax}}
+```
+- `{{kw_return}} <expr>` (or bare `{{kw_return}}` for `null`; only inside `{{kw_fn}}`). Calls evaluate args left-to-right; falling off returns `null`.
+- Not supported: `for`, `elif`/`else if` (nest `{{kw_if}}` in `{{kw_else}}`), `break`, `continue`, `+=`/`-=`, dot/method syntax (`xs.append(...)`), nested functions, or floats.
 
 ## 6. Built-in Functions
 - `{{kw_print}}(a, ...)`: print 0+ values separated by `" "` with trailing `\n` (using canonical formatting above).
