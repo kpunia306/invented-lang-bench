@@ -100,6 +100,11 @@ _WORD_OP_POOLS: dict[str, tuple[str, ...]] = {
     "op_mod": ("mod", "rem", "modulo"),
 }
 
+_EQ_POOL = ("==", "===", "eq", "same", "equals")
+_NE_POOL = ("!=", "<>", "neq", "diff", "unequal")
+_DIV_POOL = ("/", "div", "idiv", "quot")
+_MOD_POOL = ("%", "mod", "rem", "modulo")
+
 _BLOCK_WORD_PAIRS: tuple[tuple[str, str], ...] = (
     ("begin", "end"),
     ("do", "done"),
@@ -126,6 +131,16 @@ def _pick_unique(rng: random.Random, pool: tuple[str, ...], used: set[str], role
     return chosen
 
 
+def _pick_op_token(rng: random.Random, pool: tuple[str, ...], used: set[str], role: str) -> str:
+    choices = [w for w in pool if not w.isidentifier() or w not in used]
+    if not choices:
+        raise RuntimeError(f"No collision-free operator left for {role}")
+    chosen = rng.choice(choices)
+    if chosen.isidentifier():
+        used.add(chosen)
+    return chosen
+
+
 def generate_variant(
     seed: int,
     difficulty: str = "hard",
@@ -147,11 +162,24 @@ def generate_variant(
 
     if difficulty == "easy":
         used.update(_FIXED_BUILTINS.values())
-        d_and, d_or, d_not = rng.choice([("and", "or", "not"), ("both", "either", "flip")])
-        for k, d_val in (("op_and", d_and), ("op_or", d_or), ("op_not", d_not)):
-            if k not in ov:
-                ov[k] = d_val
-                used.add(d_val)
+        easy_sets = [
+            pair
+            for pair in (("and", "or", "not"), ("both", "either", "flip"))
+            if all(w not in used for w in pair)
+        ]
+        if easy_sets and not any(k in ov for k in ("op_and", "op_or", "op_not")):
+            d_and, d_or, d_not = rng.choice(easy_sets)
+            ov["op_and"], ov["op_or"], ov["op_not"] = d_and, d_or, d_not
+            used.update((d_and, d_or, d_not))
+        else:
+            fallback_pools = {
+                "op_and": ("and",) + _WORD_OP_POOLS["op_and"],
+                "op_or": ("or",) + _WORD_OP_POOLS["op_or"],
+                "op_not": ("not",) + _WORD_OP_POOLS["op_not"],
+            }
+            for k in ("op_and", "op_or", "op_not"):
+                if k not in ov:
+                    ov[k] = _pick_unique(rng, fallback_pools[k], used, k)
         builtins = dict(_FIXED_BUILTINS)
         comment_prefix = ov.get("comment_prefix", "#")
         block_mode = ov.get("block_mode", rng.choice(["braces", "indent"]))
@@ -167,20 +195,18 @@ def generate_variant(
         assign_order = ov.get("assign_order", rng.choice(["target_first", "value_first"]))
         builtin_arg_order = ov.get("builtin_arg_order", rng.choice(["target_first", "value_first"]))
 
-        op_eq = ov.get("op_eq", rng.choice(["==", "===", "eq", "same"]))
-        op_ne = ov.get("op_ne", rng.choice(["!=", "<>", "neq", "diff"]))
-        op_div = ov.get("op_div", rng.choice(["/", "div", "idiv"]))
-        op_mod = ov.get("op_mod", rng.choice(["%", "mod", "rem"]))
-        for op_val in (op_eq, op_ne, op_div, op_mod):
-            if op_val.isidentifier():
-                used.add(op_val)
+        op_eq = ov["op_eq"] if "op_eq" in ov else _pick_op_token(rng, _EQ_POOL, used, "op_eq")
+        op_ne = ov["op_ne"] if "op_ne" in ov else _pick_op_token(rng, _NE_POOL, used, "op_ne")
+        op_div = ov["op_div"] if "op_div" in ov else _pick_op_token(rng, _DIV_POOL, used, "op_div")
+        op_mod = ov["op_mod"] if "op_mod" in ov else _pick_op_token(rng, _MOD_POOL, used, "op_mod")
 
         if not all(k in ov for k in ("op_and", "op_or", "op_not")):
-            if rng.choice([True, False]):
-                sym_and, sym_or, sym_not = "&&", "||", "!"
-                ov.setdefault("op_and", sym_and)
-                ov.setdefault("op_or", sym_or)
-                ov.setdefault("op_not", sym_not)
+            word_ops_avail = all(any(w not in used for w in _WORD_OP_POOLS[k]) for k in ("op_and", "op_or", "op_not") if k not in ov)
+            use_symbols = (not word_ops_avail) or rng.choice([True, False])
+            if use_symbols:
+                ov.setdefault("op_and", "&&")
+                ov.setdefault("op_or", "||")
+                ov.setdefault("op_not", "!")
             else:
                 for k in ("op_and", "op_or", "op_not"):
                     if k not in ov:

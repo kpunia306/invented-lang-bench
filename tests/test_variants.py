@@ -1,11 +1,13 @@
 """Phase 2 tests: variant determinism, collision safety, spec rendering, and combination fuzzing."""
 
 import itertools
+import random
 import unittest
 
 from invented_lang import (
     BASE_VARIANT,
     HARD_MANUAL_01,
+    SpecLangError,
     TASK_RESERVED_NAMES,
     canonical_eq,
     collect_identifiers,
@@ -16,6 +18,19 @@ from invented_lang import (
     render_spec,
     run_source,
     tokenize,
+)
+from invented_lang.ast_nodes import (
+    AssignStmt,
+    BinaryExpr,
+    CallExpr,
+    Expr,
+    ExprStmt,
+    IndexExpr,
+    ListLiteral,
+    Literal,
+    Program,
+    UnaryExpr,
+    VarExpr,
 )
 
 REFERENCE_PROGRAM = r"""
@@ -226,6 +241,141 @@ class VariantExecutionAndFuzzTests(unittest.TestCase):
                 with self.subTest(seed=seed, diff=diff):
                     self._assert_runs_reference(cfg)
                     self.assertEqual(cfg.reserved_words() & REF_IDENTIFIERS, set())
+
+    def test_2400_random_expressions_equivalence(self) -> None:
+        # Include regression cases for * vs / precedence like 2 * (7 / 2)
+        explicit_src = "\n".join(
+            [
+                "print(2 * (7 / 2), 2 * (7 % 2), (1 + 2) * (3 + 4))",
+                "print(1 - (2 - 3), -(2 + 3), -(-5), not (1 == 2), (not 1) == 2)",
+                "print((2 * 7) / 2, (7 / 2) * 2)",
+            ]
+        )
+        base_explicit = run_source(explicit_src, BASE_VARIANT).stdout
+        self.assertEqual(base_explicit.splitlines()[0], "6 2 21")
+        variants = [
+            HARD_MANUAL_01,
+            generate_variant(11, "easy"),
+            generate_variant(12, "hard"),
+            generate_variant(13, "hard", overrides={"block_mode": "indent", "op_div": "div", "op_mod": "mod", "op_eq": "eq", "op_ne": "neq"}),
+            generate_variant(14, "hard", overrides={"assign_order": "value_first", "op_and": "&&", "op_or": "||", "op_not": "!"}),
+        ]
+        for cfg in variants:
+            self.assertEqual(run_source(render_base_source(explicit_src, cfg), cfg).stdout, base_explicit)
+
+        rng = random.Random(2026)
+        atoms = [
+            VarExpr("a", 1),
+            VarExpr("b", 1),
+            VarExpr("c", 1),
+            VarExpr("t", 1),
+            VarExpr("f", 1),
+            VarExpr("s", 1),
+            VarExpr("xs", 1),
+            VarExpr("n", 1),
+            Literal(2, 1),
+            Literal(7, 1),
+            Literal(0, 1),
+            Literal(True, 1),
+            Literal(False, 1),
+            Literal("hi", 1),
+            Literal(None, 1),
+        ]
+        bin_ops = ("+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or")
+
+        def rand_expr(depth: int) -> Expr:
+            if depth <= 0 or rng.random() < 0.35:
+                pick = rng.choice(atoms)
+                if rng.random() < 0.2:
+                    return IndexExpr(rng.choice([VarExpr("xs", 1), VarExpr("s", 1)]), rng.choice([Literal(0, 1), VarExpr("b", 1), VarExpr("c", 1)]), 1)
+                if rng.random() < 0.15:
+                    return CallExpr("len", (rng.choice([VarExpr("xs", 1), VarExpr("s", 1), VarExpr("a", 1)]),), 1)
+                return pick
+            r = rng.random()
+            if r < 0.18:
+                return UnaryExpr(rng.choice(["neg", "not"]), rand_expr(depth - 1), 1)
+            if r < 0.25:
+                return ListLiteral((rand_expr(depth - 1), rand_expr(depth - 1)), 1)
+            return BinaryExpr(rng.choice(bin_ops), rand_expr(depth - 1), rand_expr(depth - 1), 1)
+
+        prelude = (
+            AssignStmt("a", (), Literal(7, 1), 1),
+            AssignStmt("b", (), UnaryExpr("neg", Literal(2, 1), 1), 1),
+            AssignStmt("c", (), Literal(0, 1), 1),
+            AssignStmt("t", (), Literal(True, 1), 1),
+            AssignStmt("f", (), Literal(False, 1), 1),
+            AssignStmt("s", (), Literal("hi", 1), 1),
+            AssignStmt("xs", (), ListLiteral((Literal(1, 1), Literal(2, 1), Literal(3, 1)), 1), 1),
+            AssignStmt("n", (), Literal(None, 1), 1),
+        )
+
+        for idx in range(2400):
+            expr = rand_expr(3)
+            prog = Program(prelude + (AssignStmt("res", (), expr, 1), ExprStmt(CallExpr("print", (VarExpr("res", 1),), 1), 1)))
+            cfg = variants[idx % len(variants)]
+            base_src = render_ast(prog, BASE_VARIANT)
+            var_src = render_ast(prog, cfg)
+            try:
+                base_out = run_source(base_src, BASE_VARIANT).stdout
+                base_err: type[BaseException] | None = None
+            except SpecLangError as exc:
+                base_out = None
+                base_err = type(exc)
+            try:
+                var_out = run_source(var_src, cfg).stdout
+                var_err: type[BaseException] | None = None
+            except SpecLangError as exc:
+                var_out = None
+                var_err = type(exc)
+            self.assertEqual(var_err, base_err, msg=f"idx={idx} base={base_src!r}\nvar={var_src!r}")
+            self.assertEqual(var_out, base_out, msg=f"idx={idx} base={base_src!r}\nvar={var_src!r}")
+
+    def test_reserved_operator_words_over_200_seeds(self) -> None:
+        all_hard_op_words = {
+            "and",
+            "or",
+            "not",
+            "both",
+            "either",
+            "flip",
+            "conj",
+            "disj",
+            "negate",
+            "eq",
+            "same",
+            "equals",
+            "neq",
+            "diff",
+            "unequal",
+            "div",
+            "idiv",
+            "quot",
+            "mod",
+            "rem",
+            "modulo",
+        }
+        easy_base_ops = {"and", "or", "not"}
+        easy_alt_ops = {"both", "either", "flip"}
+        sample_prog = """
+let r = 7 / 2
+let m = 7 % 2
+if (true and not false) or (1 == 2) {
+    print(r, m, 1 != 2)
+}
+"""
+        for seed in range(200):
+            hard = generate_variant(seed, "hard", extra_reserved=all_hard_op_words)
+            self.assertEqual(hard.reserved_words() & all_hard_op_words, set())
+            self.assertEqual(run_source(render_base_source(sample_prog, hard), hard).stdout, "3 1 true\n")
+
+            easy_no_base = generate_variant(seed, "easy", extra_reserved=easy_base_ops)
+            self.assertEqual(easy_no_base.reserved_words() & easy_base_ops, set())
+            self.assertEqual(run_source(render_base_source(sample_prog, easy_no_base), easy_no_base).stdout, "3 1 true\n")
+
+            easy_no_alt = generate_variant(seed, "easy", extra_reserved=easy_alt_ops)
+            self.assertEqual(easy_no_alt.reserved_words() & easy_alt_ops, set())
+            if seed < 20:
+                self.assertEqual(run_source(render_base_source(sample_prog, easy_no_alt), easy_no_alt).stdout, "3 1 true\n")
 
 
 if __name__ == "__main__":

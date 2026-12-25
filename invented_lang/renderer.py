@@ -42,7 +42,7 @@ _BIN_PREC: dict[str, int] = {
     "%": 6,
 }
 
-_ASSOC_OPS = {"or", "and", "+", "*"}
+_ASSOC_OPS = {"or", "and"}
 
 _EXAMPLE_BASE = """\
 # Quick example: print inside and after a loop
