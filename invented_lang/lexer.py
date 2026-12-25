@@ -7,6 +7,7 @@ from .variant import VariantConfig
 
 _ESCAPES = {'"': '"', "\\": "\\", "n": "\n", "t": "\t"}
 _COMPOUND_ASSIGN = ("+=", "-=", "*=", "/=", "%=")
+MAX_INT_DIGITS = 1000
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,15 @@ def _build_symbol_table(cfg: VariantConfig) -> list[tuple[str, str, str]]:
 
 def tokenize(source: str, cfg: VariantConfig) -> list[Token]:
     """Tokenize source text according to cfg, raising LangSyntaxError on invalid syntax."""
+    try:
+        return _tokenize_inner(source, cfg)
+    except LangSyntaxError:
+        raise
+    except (ValueError, MemoryError, RecursionError) as exc:
+        raise LangSyntaxError(f"lexer error: {exc}") from exc
+
+
+def _tokenize_inner(source: str, cfg: VariantConfig) -> list[Token]:
     text = source.replace("\r\n", "\n").replace("\r", "\n")
     word_map = _build_word_map(cfg)
     symbols = _build_symbol_table(cfg)
@@ -203,7 +213,13 @@ def tokenize(source: str, cfg: VariantConfig) -> list[Token]:
                 end += 1
             if end < n and (text[end].isalpha() or text[end] in "._"):
                 raise LangSyntaxError("floats and alphanumeric numbers are not supported", start_line, start_col)
-            tokens.append(Token("INT", int(text[pos:end]), start_line, start_col))
+            if end - pos > MAX_INT_DIGITS:
+                raise LangSyntaxError(f"integer literal exceeds {MAX_INT_DIGITS} digits", start_line, start_col)
+            try:
+                int_val = int(text[pos:end])
+            except ValueError as exc:
+                raise LangSyntaxError(f"invalid integer literal: {exc}", start_line, start_col) from exc
+            tokens.append(Token("INT", int_val, start_line, start_col))
             col += end - pos
             pos = end
             continue

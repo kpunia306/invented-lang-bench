@@ -1,19 +1,28 @@
 """Unit tests for Phase 1 lexer, parser, variant config, and AST interpreter."""
 
 from dataclasses import replace
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from invented_lang import (
     BASE_VARIANT,
     HARD_MANUAL_01,
+    Interpreter,
     LangRuntimeError,
     LangSyntaxError,
     LangTimeoutError,
+    SpecLangError,
     StepLimitError,
     canonical_eq,
     format_val,
+    parse,
     run_source,
+    tokenize,
 )
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 INDENT_VARIANT = replace(
@@ -257,9 +266,24 @@ class SyntaxAndRuntimeErrorTests(unittest.TestCase):
             run_source("while true {\n let x = 1\n}", BASE_VARIANT, step_limit=100)
         self.assertEqual(step_ctx.exception.kind, "step_limit")
 
-        with self.assertRaises(LangTimeoutError) as time_ctx:
-            run_source("while true {\n let x = 1\n}", BASE_VARIANT, step_limit=10_000_000, timeout_sec=0.01)
-        self.assertEqual(time_ctx.exception.kind, "timeout")
+        hang_check = """
+from invented_lang import BASE_VARIANT, LangTimeoutError, run_source
+try:
+    run_source("while true {\\n let x = 1\\n}", BASE_VARIANT, step_limit=10_000_000, timeout_sec=0.01)
+except LangTimeoutError as exc:
+    assert exc.kind == "timeout"
+else:
+    raise AssertionError("Expected LangTimeoutError")
+"""
+        proc = subprocess.run(
+            [sys.executable, "-c", hang_check],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout!r}\nstderr={proc.stderr!r}")
 
         with self.assertRaises(LangRuntimeError):
             run_source("fn rec(n) {\n return rec(n + 1)\n}\nprint(rec(0))", BASE_VARIANT, step_limit=50_000, max_call_depth=15)
@@ -299,6 +323,154 @@ fn fact(n) {
 }
 """
         self.assertEqual(run_source(fact, BASE_VARIANT, entry_fn="fact", call_args=[5]).return_value, 120)
+
+    def test_huge_number_printed_and_parsed(self) -> None:
+        squaring = """
+let x = 2
+let i = 0
+while i < 15 {
+    let x = x * x
+    let i = i + 1
+}
+print(x)
+"""
+        with self.assertRaises(LangRuntimeError):
+            run_source(squaring, BASE_VARIANT)
+
+        with self.assertRaises(LangRuntimeError):
+            run_source(f'print(int("1{"0" * 5000}"))', BASE_VARIANT)
+
+        with self.assertRaises(LangRuntimeError):
+            run_source(f'print(int("{"0" * 5000}1"))', BASE_VARIANT)
+
+        with self.assertRaises(LangSyntaxError):
+            run_source(f'let x = {"9" * 1500}', BASE_VARIANT)
+
+        with self.assertRaises(LangRuntimeError):
+            format_val(10**5000)
+
+        src = "fn f(x) {\n    print(x)\n}"
+        interp = Interpreter(BASE_VARIANT)
+        interp.run(parse(tokenize(src, BASE_VARIANT), BASE_VARIANT))
+        with self.assertRaises(LangRuntimeError):
+            interp.call("f", [10**5000])
+
+    def test_3000_brackets_and_parser_nesting_limit(self) -> None:
+        brackets = "let x = " + ("[" * 3000) + "1" + ("]" * 3000)
+        with self.assertRaises(LangSyntaxError):
+            run_source(brackets, BASE_VARIANT)
+
+        parens = "let x = " + ("(" * 3000) + "1" + (")" * 3000)
+        with self.assertRaises(LangSyntaxError):
+            run_source(parens, BASE_VARIANT)
+
+        nested_ifs = ("if true {\n" * 200) + "print(1)\n" + ("}\n" * 200)
+        with self.assertRaises(LangSyntaxError):
+            run_source(nested_ifs, BASE_VARIANT)
+
+    def test_recursion_inside_6_nested_ifs_raises_speclang_error(self) -> None:
+        src = """
+fn rec(n) {
+    if true {
+        if true {
+            if true {
+                if true {
+                    if true {
+                        if true {
+                            return rec(n + 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+"""
+        interp = Interpreter(BASE_VARIANT, step_limit=100_000, timeout_sec=5.0, max_call_depth=500)
+        interp.run(parse(tokenize(src, BASE_VARIANT), BASE_VARIANT))
+        with self.assertRaises(SpecLangError) as call_ctx:
+            interp.call("rec", [0])
+        self.assertIsInstance(call_ctx.exception, LangRuntimeError)
+
+        top_src = src + "\nprint(rec(0))"
+        with self.assertRaises(SpecLangError) as run_ctx:
+            run_source(top_src, BASE_VARIANT, step_limit=100_000, timeout_sec=5.0, max_call_depth=500)
+        self.assertIsInstance(run_ctx.exception, LangRuntimeError)
+
+    def test_call_copies_list_arguments(self) -> None:
+        src = """
+fn mutate(xs) {
+    push(xs, 99)
+    let xs[1][0] = 777
+    return xs
+}
+"""
+        caller_arg = [1, [2, 3]]
+        res = run_source(src, BASE_VARIANT, entry_fn="mutate", call_args=[caller_arg])
+        self.assertEqual(res.return_value, [1, [777, 3], 99])
+        self.assertEqual(caller_arg, [1, [2, 3]])
+
+    def test_shared_list_40_levels_deep_in_subprocess(self) -> None:
+        script = """
+import time
+from invented_lang import (
+    BASE_VARIANT,
+    LangRuntimeError,
+    LangTimeoutError,
+    SpecLangError,
+    canonical_eq,
+    format_val,
+    run_source,
+)
+
+dag_prog = '''
+let a = [1]
+let b = [1]
+let i = 0
+while i < 40 {
+    let a = [a, a]
+    let b = [b, b]
+    let i = i + 1
+}
+'''
+
+for tail in ("print(a)", "let s = str(a)", "print(a == a)", "print(a == b)"):
+    try:
+        run_source(dag_prog + tail, BASE_VARIANT, step_limit=10_000_000, timeout_sec=2.0)
+    except SpecLangError:
+        pass
+    else:
+        raise AssertionError(f"Expected SpecLangError for {tail}")
+
+x = [1]
+y = [1]
+for _ in range(40):
+    x = [x, x]
+    y = [y, y]
+
+try:
+    format_val(x, max_chars=10**12, deadline=time.monotonic() + 0.02)
+except LangTimeoutError:
+    pass
+else:
+    raise AssertionError("Expected LangTimeoutError for format_val")
+
+try:
+    canonical_eq(x, y, max_nodes=10**12, deadline=time.monotonic() + 0.02)
+except LangTimeoutError:
+    pass
+else:
+    raise AssertionError("Expected LangTimeoutError for canonical_eq")
+"""
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout!r}\nstderr={proc.stderr!r}")
 
 
 if __name__ == "__main__":

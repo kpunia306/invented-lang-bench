@@ -3,7 +3,7 @@
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from .ast_nodes import (
     AssignStmt,
@@ -13,6 +13,7 @@ from .ast_nodes import (
     ExprStmt,
     FnDef,
     IfStmt,
+    IndexExpr,
     ListLiteral,
     Literal,
     Program,
@@ -21,16 +22,24 @@ from .ast_nodes import (
     UnaryExpr,
     VarExpr,
     WhileStmt,
-    IndexExpr,
 )
-from .errors import LangRuntimeError, LangTimeoutError, StepLimitError
+from .errors import LangRuntimeError, LangTimeoutError, SpecLangError, StepLimitError
 from .lexer import tokenize
 from .parser import parse
 from .variant import VariantConfig
 
 MAX_COLLECTION_SIZE = 10_000
 MAX_OUTPUT_CHARS = 64_000
+MAX_COMPARE_NODES = 50_000
+MAX_INT_BITS = 3322
+MAX_INT_DIGITS = 1000
 _INT_RE = re.compile(r"^\s*[+-]?[0-9]+\s*$")
+
+
+def _check_int(value: int, line: int | None = None) -> int:
+    if value.bit_length() > MAX_INT_BITS:
+        raise LangRuntimeError(f"integer exceeds {MAX_INT_BITS}-bit limit", line)
+    return value
 
 
 def _escape_str(value: str) -> str:
@@ -42,25 +51,67 @@ def _escape_str(value: str) -> str:
     )
 
 
-def format_val(value: Any, in_list: bool = False, _active: frozenset[int] = frozenset()) -> str:
-    """Format a runtime value canonically (identical across all variants)."""
+def _format_into(
+    value: Any,
+    parts: list[str],
+    total: list[int],
+    max_chars: int,
+    deadline: float | None,
+    in_list: bool,
+    active: set[int],
+) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise LangTimeoutError("execution timed out while formatting value")
+
+    def _emit(chunk: str) -> None:
+        total[0] += len(chunk)
+        if total[0] > max_chars:
+            raise LangRuntimeError(f"formatted value exceeds {max_chars} characters")
+        parts.append(chunk)
+
     if value is None:
-        return "null"
-    if type(value) is bool:
-        return "true" if value else "false"
-    if type(value) is int:
-        return str(value)
-    if type(value) is str:
-        return f'"{_escape_str(value)}"' if in_list else value
-    if type(value) is list:
+        _emit("null")
+    elif type(value) is bool:
+        _emit("true" if value else "false")
+    elif type(value) is int:
+        _check_int(value)
+        try:
+            _emit(str(value))
+        except ValueError as exc:
+            raise LangRuntimeError(f"integer formatting failed: {exc}") from exc
+    elif type(value) is str:
+        _emit(f'"{_escape_str(value)}"' if in_list else value)
+    elif type(value) is list:
         vid = id(value)
-        if vid in _active:
+        if vid in active:
             raise LangRuntimeError("cannot format cyclic list")
-        if len(_active) >= 200:
+        if len(active) >= 200:
             raise LangRuntimeError("list nesting depth exceeded")
-        nxt = _active | {vid}
-        return "[" + ", ".join(format_val(item, in_list=True, _active=nxt) for item in value) + "]"
-    raise LangRuntimeError(f"unsupported runtime value type: {type(value).__name__}")
+        active.add(vid)
+        try:
+            _emit("[")
+            for idx, item in enumerate(value):
+                if idx > 0:
+                    _emit(", ")
+                _format_into(item, parts, total, max_chars, deadline, True, active)
+            _emit("]")
+        finally:
+            active.remove(vid)
+    else:
+        raise LangRuntimeError(f"unsupported runtime value type: {type(value).__name__}")
+
+
+def format_val(
+    value: Any,
+    in_list: bool = False,
+    *,
+    max_chars: int = MAX_OUTPUT_CHARS,
+    deadline: float | None = None,
+) -> str:
+    """Format a runtime value canonically while enforcing size and timeout limits."""
+    parts: list[str] = []
+    _format_into(value, parts, [0], max_chars, deadline, in_list, set())
+    return "".join(parts)
 
 
 def is_truthy(value: Any) -> bool:
@@ -68,19 +119,66 @@ def is_truthy(value: Any) -> bool:
     return value not in (False, 0, "", [], None)
 
 
-def canonical_eq(left: Any, right: Any, _active: frozenset[tuple[int, int]] = frozenset()) -> bool:
-    """Strict same-type equality (e.g. 1 != true, '1' != 1)."""
-    if type(left) is not type(right):
-        return False
-    if type(left) is list:
-        pair = (id(left), id(right))
-        if pair in _active:
-            raise LangRuntimeError("cannot compare cyclic lists")
-        if len(_active) >= 200:
+def canonical_eq(
+    left: Any,
+    right: Any,
+    *,
+    max_nodes: int = MAX_COMPARE_NODES,
+    deadline: float | None = None,
+    on_visit: Callable[[], None] | None = None,
+) -> bool:
+    """Strict same-type equality bounded by visited nodes and wall-clock deadline."""
+    visits = [0]
+    active: set[tuple[int, int]] = set()
+
+    def _eq(a: Any, b: Any) -> bool:
+        visits[0] += 1
+        if visits[0] > max_nodes:
+            raise LangRuntimeError(f"equality comparison exceeded {max_nodes} nodes")
+        if deadline is not None and time.monotonic() > deadline:
+            raise LangTimeoutError("execution timed out during equality comparison")
+        if on_visit is not None:
+            on_visit()
+        if type(a) is not type(b):
+            return False
+        if type(a) is list:
+            pair = (id(a), id(b))
+            if pair in active:
+                raise LangRuntimeError("cannot compare cyclic lists")
+            if len(active) >= 200:
+                raise LangRuntimeError("list nesting depth exceeded")
+            if len(a) != len(b):
+                return False
+            active.add(pair)
+            try:
+                return all(_eq(x, y) for x, y in zip(a, b))
+            finally:
+                active.remove(pair)
+        return a == b
+
+    return _eq(left, right)
+
+
+def _clone_value(value: Any, active: set[int] | None = None) -> Any:
+    if value is None or type(value) is bool or type(value) is str:
+        return value
+    if type(value) is int:
+        return _check_int(value)
+    if type(value) is list:
+        if len(value) > MAX_COLLECTION_SIZE:
+            raise LangRuntimeError(f"list argument exceeds {MAX_COLLECTION_SIZE} items")
+        seen = active if active is not None else set()
+        vid = id(value)
+        if vid in seen:
+            raise LangRuntimeError("cyclic list argument is not supported")
+        if len(seen) >= 200:
             raise LangRuntimeError("list nesting depth exceeded")
-        nxt = _active | {pair}
-        return len(left) == len(right) and all(canonical_eq(a, b, nxt) for a, b in zip(left, right))
-    return left == right
+        seen.add(vid)
+        try:
+            return [_clone_value(item, seen) for item in value]
+        finally:
+            seen.remove(vid)
+    raise LangRuntimeError(f"unsupported argument type: {type(value).__name__}")
 
 
 class _ReturnSignal(Exception):
@@ -144,18 +242,28 @@ class Interpreter:
     def run(self, program: Program) -> RunResult:
         """Execute top-level statements and collect stdout."""
         self._reset_timer()
-        for stmt in program.stmts:
-            self._exec_stmt(stmt, local_env=None)
-        return RunResult("".join(self.stdout_parts), None, self.steps, time.monotonic() - self.start_time)
+        try:
+            for stmt in program.stmts:
+                self._exec_stmt(stmt, local_env=None)
+            return RunResult("".join(self.stdout_parts), None, self.steps, time.monotonic() - self.start_time)
+        except SpecLangError:
+            raise
+        except (RecursionError, ValueError, MemoryError) as exc:
+            raise LangRuntimeError(f"execution aborted ({type(exc).__name__}): {exc}") from exc
 
     def call(self, fn_name: str, args: Sequence[Any] = ()) -> RunResult:
-        """Invoke a defined function by name with given runtime arguments."""
-        if fn_name not in self.functions:
-            raise LangRuntimeError(f"undefined function {fn_name!r}")
-        if self.start_time == 0.0:
-            self._reset_timer()
-        val = self._call_user_fn(self.functions[fn_name], list(args), line=self.functions[fn_name].line)
-        return RunResult("".join(self.stdout_parts), val, self.steps, time.monotonic() - self.start_time)
+        """Invoke a defined function by name with defensive copies of list arguments."""
+        self._reset_timer()
+        try:
+            if fn_name not in self.functions:
+                raise LangRuntimeError(f"undefined function {fn_name!r}")
+            cloned_args = [_clone_value(a) for a in args]
+            val = self._call_user_fn(self.functions[fn_name], cloned_args, line=self.functions[fn_name].line)
+            return RunResult("".join(self.stdout_parts), val, self.steps, time.monotonic() - self.start_time)
+        except SpecLangError:
+            raise
+        except (RecursionError, ValueError, MemoryError) as exc:
+            raise LangRuntimeError(f"execution aborted ({type(exc).__name__}): {exc}") from exc
 
     def _lookup(self, name: str, local_env: dict[str, Any] | None, line: int) -> Any:
         if local_env is not None and name in local_env:
@@ -238,7 +346,7 @@ class Interpreter:
                 return not is_truthy(val)
             if type(val) is not int:
                 raise LangRuntimeError(f"unary '-' expects int, got {type(val).__name__}", expr.line)
-            return -val
+            return _check_int(-val, expr.line)
         if isinstance(expr, BinaryExpr):
             if expr.op == "and":
                 left = self._eval_expr(expr.left, local_env)
@@ -256,9 +364,9 @@ class Interpreter:
 
     def _eval_binary_strict(self, op: str, left: Any, right: Any, line: int) -> Any:
         if op == "==":
-            return canonical_eq(left, right)
+            return canonical_eq(left, right, deadline=self.deadline, on_visit=lambda: self._tick(line))
         if op == "!=":
-            return not canonical_eq(left, right)
+            return not canonical_eq(left, right, deadline=self.deadline, on_visit=lambda: self._tick(line))
         if op in {"<", "<=", ">", ">="}:
             if not ((type(left) is int and type(right) is int) or (type(left) is str and type(right) is str)):
                 raise LangRuntimeError(
@@ -268,7 +376,7 @@ class Interpreter:
             return left < right if op == "<" else left <= right if op == "<=" else left > right if op == ">" else left >= right
         if op == "+":
             if type(left) is int and type(right) is int:
-                return left + right
+                return _check_int(left + right, line)
             if type(left) is str and type(right) is str:
                 if len(left) + len(right) > MAX_COLLECTION_SIZE:
                     raise LangRuntimeError(f"string length exceeds {MAX_COLLECTION_SIZE}", line)
@@ -277,21 +385,23 @@ class Interpreter:
         if type(left) is not int or type(right) is not int:
             raise LangRuntimeError(f"operator {op!r} requires two ints, got {type(left).__name__} and {type(right).__name__}", line)
         if op == "-":
-            return left - right
+            return _check_int(left - right, line)
         if op == "*":
-            return left * right
+            return _check_int(left * right, line)
         if right == 0:
             raise LangRuntimeError("division or modulo by zero", line)
         if op == "/":
-            return left // right
+            return _check_int(left // right, line)
         if op == "%":
-            return left % right
+            return _check_int(left % right, line)
         raise LangRuntimeError(f"unknown binary operator {op!r}", line)
 
     def _call_named(self, name: str, args: list[Any], line: int) -> Any:
         c = self.cfg
         if name == c.kw_print:
-            self._emit_stdout(" ".join(format_val(a) for a in args) + "\n", line)
+            remaining = max(0, MAX_OUTPUT_CHARS - self.stdout_chars)
+            formatted = [format_val(a, max_chars=remaining, deadline=self.deadline) for a in args]
+            self._emit_stdout(" ".join(formatted) + "\n", line)
             return None
         if name == c.fn_len:
             self._require_arity(name, args, 1, line)
@@ -319,7 +429,7 @@ class Interpreter:
             return seq[start:end]
         if name == c.fn_str:
             self._require_arity(name, args, 1, line)
-            return format_val(args[0], in_list=False)
+            return format_val(args[0], in_list=False, max_chars=MAX_OUTPUT_CHARS, deadline=self.deadline)
         if name == c.fn_int:
             self._require_arity(name, args, 1, line)
             return self._parse_int(name, args[0], line)
@@ -346,7 +456,15 @@ class Interpreter:
     def _parse_int(self, name: str, raw: Any, line: int) -> int:
         if type(raw) is not str or not _INT_RE.match(raw):
             raise LangRuntimeError(f"{name}() invalid integer string {raw!r}", line)
-        return int(raw)
+        stripped = raw.strip()
+        digits = stripped.lstrip("+-").lstrip("0") or "0"
+        if len(digits) > MAX_INT_DIGITS or len(stripped) > MAX_INT_DIGITS * 2:
+            raise LangRuntimeError(f"{name}() integer string exceeds {MAX_INT_DIGITS} digits", line)
+        try:
+            val = int(stripped)
+        except ValueError as exc:
+            raise LangRuntimeError(f"{name}() invalid or oversized integer {raw!r}", line) from exc
+        return _check_int(val, line)
 
     def _call_user_fn(self, fn: FnDef, args: list[Any], line: int) -> Any:
         self._require_arity(fn.name, args, len(fn.params), line)
@@ -376,16 +494,21 @@ def run_source(
     max_call_depth: int = 200,
 ) -> RunResult:
     """Tokenize, parse, execute top-level program, and optionally call entry_fn."""
-    tokens = tokenize(source, cfg)
-    program = parse(tokens, cfg)
-    interp = Interpreter(
-        cfg,
-        stdin_lines=stdin_lines,
-        step_limit=step_limit,
-        timeout_sec=timeout_sec,
-        max_call_depth=max_call_depth,
-    )
-    res = interp.run(program)
-    if entry_fn is not None:
-        return interp.call(entry_fn, call_args)
-    return res
+    try:
+        tokens = tokenize(source, cfg)
+        program = parse(tokens, cfg)
+        interp = Interpreter(
+            cfg,
+            stdin_lines=stdin_lines,
+            step_limit=step_limit,
+            timeout_sec=timeout_sec,
+            max_call_depth=max_call_depth,
+        )
+        res = interp.run(program)
+        if entry_fn is not None:
+            return interp.call(entry_fn, call_args)
+        return res
+    except SpecLangError:
+        raise
+    except (RecursionError, ValueError, MemoryError) as exc:
+        raise LangRuntimeError(f"execution aborted ({type(exc).__name__}): {exc}") from exc

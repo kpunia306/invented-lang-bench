@@ -6,7 +6,7 @@
 - Blocks: {{block_rule}}
 
 ## 2. Types, Truthiness & Formatting
-- Types: `int` (`42`, `-7`), `str` (`"text"`, escapes `\" \\ \n \t`), `bool` (`{{kw_true}}`, `{{kw_false}}`), `list` (`[1, 2, 3]`), and `null`.
+- Types: `int` (`42`, `-7`, bounded integer size), `str` (`"text"`, escapes `\" \\ \n \t`), `bool` (`{{kw_true}}`, `{{kw_false}}`), `list` (`[1, 2, 3]`), and `null`.
 - Truthiness: `{{kw_false}}`, `0`, `""`, `[]`, and `null` are falsy; all other values are truthy. `bool` is NOT an `int`.
 - Canonical `{{fn_str}}` / `{{kw_print}}` output (identical in every variant):
   - `int` -> decimal digits (`-7`), `bool` -> `"true"` or `"false"`, `null` -> `"null"`, `str` -> raw text (no outer quotes).

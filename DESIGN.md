@@ -16,7 +16,7 @@ Reference solutions in Phase 3 are written once in the fixed canonical **Base** 
 ### Base Syntax Summary
 - **Comments:** `# to end of line`
 - **Blocks:** Braces `{ ... }` with newline-terminated statements.
-- **Types:** `int` (arbitrary-precision integer; floor division `/` toward -infinity so `-7 / 2 == -4` and `-7 % 2 == 1`), `str` (double-quoted with `\"`, `\\`, `\n`, `\t`), `bool` (`true`, `false` — strictly distinct from `int`), `list` (`[e1, e2, ...]`), and `null`.
+- **Types:** `int` (bounded to `3322` bits / `1000` digits in literals and `int()`; floor division `/` toward -infinity so `-7 / 2 == -4` and `-7 % 2 == 1`), `str` (double-quoted with `\"`, `\\`, `\n`, `\t`), `bool` (`true`, `false` — strictly distinct from `int`), `list` (`[e1, e2, ...]`), and `null`.
 - **Canonical Runtime Formatting (`str()` and `print()`):** Identical across **all** variants regardless of keyword aliases:
   - `int` -> decimal digits (`-7`), `bool` -> `"true"` / `"false"`, `null` -> `"null"`, `str` -> raw string without outer quotes.
   - `list` -> `[elem1, elem2]` (`[]` if empty), with `str` elements double-quoted (`"..."` escaping `\" \\ \n \t`) and nested values formatted recursively (`[1, "hi", true, null]`). `print(a, ...)` joins formatted arguments with `" "` and appends `\n`.
@@ -55,11 +55,13 @@ A deterministic RNG `random.Random(seed)` produces a `VariantConfig` + a rendere
 ---
 
 ## 4. Safety & Determinism Guardrails
-- **Interpreter Sandbox (Phase 1):** No `exec`, `eval`, file I/O, or OS access. Enforces:
+- **Interpreter Sandbox (Phase 1):** No `exec`, `eval`, file I/O, or OS access. Entry points (`run`, `call`, `run_source`) raise only `SpecLangError` subclasses (catching `ValueError`, `RecursionError`, `MemoryError`). Enforces:
   - `STEP_LIMIT` (default `10,000` node evaluations per test run)
-  - `EVAL_TIMEOUT_SEC` (default `1.0` s wall-clock deadline checked inside evaluator loop)
-  - `MAX_CALL_DEPTH` (`200` stack frames)
-  - `MAX_OUTPUT_CHARS` (`64,000` chars) and `MAX_COLLECTION_SIZE` (`10,000` elements/chars)
+  - `EVAL_TIMEOUT_SEC` (default `1.0` s wall-clock deadline checked inside evaluator, formatting, and equality loops)
+  - `MAX_PARSE_DEPTH` (`50` parser nesting levels) and `MAX_CALL_DEPTH` (`200` stack frames)
+  - `MAX_INT_BITS` (`3322` bits / `MAX_INT_DIGITS = 1000`) in arithmetic, literals, `int()`, and `read_int()`
+  - `MAX_OUTPUT_CHARS` (`64,000` chars), `MAX_COLLECTION_SIZE` (`10,000` elements/chars), and `MAX_COMPARE_NODES` (`50,000` nodes for `==`/`!=`, bounding shared DAG expansion)
+  - Defensive copying of list arguments in `call()`
 - **AST-Driven Variant Rendering (Phase 2/3):** Reference solutions are parsed into ASTs and pretty-printed from ASTs into each variant, guaranteeing `parse(render(ast, cfg), cfg)` equivalence and preventing string-replacement bugs inside comments or string literals.
 - **Test Isolation (Phase 3/4):** Each hidden test case runs in a fresh interpreter instance (fresh global state, fresh `stdin_lines`, fresh argument lists). For function-based tasks, the grader executes top-level definitions and invokes `interpreter.call(entry_fn, args)` directly.
 

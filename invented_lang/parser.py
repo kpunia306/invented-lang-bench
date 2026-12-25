@@ -23,6 +23,7 @@ from .lexer import Token
 from .variant import VariantConfig
 
 _CMP_KINDS = {"OP_EQ", "OP_NE", "OP_LT", "OP_LE", "OP_GT", "OP_GE"}
+MAX_PARSE_DEPTH = 50
 
 
 class Parser:
@@ -33,6 +34,12 @@ class Parser:
         self.cfg = cfg
         self.builtins = cfg.builtin_names()
         self.pos = 0
+        self.depth = 0
+
+    def _enter_depth(self, tok: Token) -> None:
+        self.depth += 1
+        if self.depth > MAX_PARSE_DEPTH:
+            raise LangSyntaxError(f"maximum nesting depth exceeded ({MAX_PARSE_DEPTH})", tok.line, tok.col)
 
     def _peek(self, offset: int = 0) -> Token:
         idx = self.pos + offset
@@ -95,32 +102,36 @@ class Parser:
     def parse_block(self, in_function: bool) -> tuple[Stmt, ...]:
         mode = self.cfg.block_mode
         if mode == "braces":
-            self._expect("LBRACE", "expected '{' to start block")
+            open_tok = self._expect("LBRACE", "expected '{' to start block")
             close_kind = "RBRACE"
             self._skip_newlines()
         elif mode == "indent":
-            self._expect("COLON", "expected ':' before indented block")
+            open_tok = self._expect("COLON", "expected ':' before indented block")
             self._expect("NEWLINE", "expected newline after ':'")
             self._expect("INDENT", "expected indented block")
             close_kind = "DEDENT"
         else:
-            self._expect("BLOCK_OPEN", f"expected {self.cfg.block_open!r} to start block")
+            open_tok = self._expect("BLOCK_OPEN", f"expected {self.cfg.block_open!r} to start block")
             close_kind = "BLOCK_CLOSE"
             self._skip_newlines()
 
-        stmts: list[Stmt] = []
-        while self._peek().kind != close_kind:
-            if self._peek().kind == "EOF":
-                tok = self._peek()
-                raise LangSyntaxError(f"unclosed block (expected {close_kind})", tok.line, tok.col)
-            stmts.append(self.parse_stmt(in_function=in_function, top_level=False))
-            if mode != "indent":
-                self._skip_newlines()
-            else:
-                while self._peek().kind == "NEWLINE":
-                    self._advance()
-        self._advance()
-        return tuple(stmts)
+        self._enter_depth(open_tok)
+        try:
+            stmts: list[Stmt] = []
+            while self._peek().kind != close_kind:
+                if self._peek().kind == "EOF":
+                    tok = self._peek()
+                    raise LangSyntaxError(f"unclosed block (expected {close_kind})", tok.line, tok.col)
+                stmts.append(self.parse_stmt(in_function=in_function, top_level=False))
+                if mode != "indent":
+                    self._skip_newlines()
+                else:
+                    while self._peek().kind == "NEWLINE":
+                        self._advance()
+            self._advance()
+            return tuple(stmts)
+        finally:
+            self.depth -= 1
 
     def parse_stmt(self, in_function: bool, top_level: bool) -> Stmt:
         tok = self._peek()
@@ -243,7 +254,11 @@ class Parser:
     def parse_not(self) -> Expr:
         if self._peek().kind == "OP_NOT":
             tok = self._advance()
-            return UnaryExpr("not", self.parse_not(), tok.line)
+            self._enter_depth(tok)
+            try:
+                return UnaryExpr("not", self.parse_not(), tok.line)
+            finally:
+                self.depth -= 1
         return self.parse_cmp()
 
     def parse_cmp(self) -> Expr:
@@ -274,7 +289,11 @@ class Parser:
     def parse_unary(self) -> Expr:
         if self._peek().kind == "OP_SUB":
             tok = self._advance()
-            return UnaryExpr("neg", self.parse_unary(), tok.line)
+            self._enter_depth(tok)
+            try:
+                return UnaryExpr("neg", self.parse_unary(), tok.line)
+            finally:
+                self.depth -= 1
         return self.parse_postfix()
 
     def parse_postfix(self) -> Expr:
@@ -313,24 +332,35 @@ class Parser:
             return VarExpr(str(tok.value), tok.line)
         if tok.kind == "LPAREN":
             self._advance()
-            inner = self.parse_expr()
-            self._expect("RPAREN", "expected ')'")
-            return inner
+            self._enter_depth(tok)
+            try:
+                inner = self.parse_expr()
+                self._expect("RPAREN", "expected ')'")
+                return inner
+            finally:
+                self.depth -= 1
         if tok.kind == "LBRACKET":
             self._advance()
-            items: list[Expr] = []
-            if self._peek().kind != "RBRACKET":
-                while True:
-                    items.append(self.parse_expr())
-                    if self._peek().kind == "COMMA":
-                        self._advance()
-                        continue
-                    break
-            self._expect("RBRACKET", "expected ']' after list literal")
-            return ListLiteral(tuple(items), tok.line)
+            self._enter_depth(tok)
+            try:
+                items: list[Expr] = []
+                if self._peek().kind != "RBRACKET":
+                    while True:
+                        items.append(self.parse_expr())
+                        if self._peek().kind == "COMMA":
+                            self._advance()
+                            continue
+                        break
+                self._expect("RBRACKET", "expected ']' after list literal")
+                return ListLiteral(tuple(items), tok.line)
+            finally:
+                self.depth -= 1
         raise LangSyntaxError(f"unexpected token {tok.kind} ({tok.value!r})", tok.line, tok.col)
 
 
 def parse(tokens: list[Token], cfg: VariantConfig) -> Program:
     """Parse tokens for cfg into a Program AST."""
-    return Parser(tokens, cfg).parse_program()
+    try:
+        return Parser(tokens, cfg).parse_program()
+    except (RecursionError, ValueError, MemoryError) as exc:
+        raise LangSyntaxError(f"parse error: {exc}") from exc
