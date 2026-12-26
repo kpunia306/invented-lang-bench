@@ -499,6 +499,7 @@ def run_phase5_condition(
                     eval_timeout_sec=eval_timeout_sec,
                     use_cache=use_cache,
                     run_id=run_id,
+                    condition=cond.name,
                     client=client,
                     python_approver=approver,
                     allow_unapproved_python=allow_unapproved_python,

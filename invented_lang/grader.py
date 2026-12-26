@@ -1,16 +1,24 @@
 """Phase 4 benchmark prompt builder, code extractor, JSONL logger, and multi-trial runner."""
 
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
+import sys
 import time
 from typing import Any, Callable, Sequence
 import uuid
 
 import httpx
+
+try:
+    import agent_obs
+except ImportError:
+    agent_obs = None
 
 from .llm_client import LLMClientError, LLMConfig, chat_completion
 from .python_baseline import evaluate_python_solution, render_python_prompt
@@ -83,6 +91,83 @@ def build_prompt_messages(
     return messages, user_msg
 
 
+def _enter_obs_run(
+    task: TaskSpec,
+    *,
+    llm_cfg: LLMConfig,
+    cfg: VariantConfig | None,
+    seed: int | None,
+    mode: str,
+    trial: int,
+    include_spec: bool,
+    run_id: str,
+    condition: str | None,
+) -> Any:
+    """Start an optional agent_obs run for one benchmark trial; fail-safe if absent or disabled."""
+    if agent_obs is None:
+        return None
+    try:
+        default_db = Path(__file__).resolve().parent.parent / "runs" / "agent_obs.db"
+        if any(k in os.environ for k in ("OBS_DB_PATH", "OBS_ENABLED", "OBS_STORE_CONTENT", "OBS_HMAC_KEY_PATH")):
+            agent_obs.configure_from_env()
+            if not os.getenv("OBS_DB_PATH"):
+                agent_obs.configure(db_path=default_db)
+        elif agent_obs.get_config().db_path == Path("agent_obs.db"):
+            agent_obs.configure(db_path=default_db)
+        resolved_cond = condition or (
+            f"{cfg.difficulty}_{'spec' if include_spec else 'nospec'}"
+            if (mode == "invented" and cfg is not None)
+            else mode
+        )
+        return agent_obs.start_run(
+            source="invented-lang-bench",
+            run_type="benchmark_trial",
+            name=task.task_id,
+            model=llm_cfg.model,
+            base_url=llm_cfg.base_url,
+            tags={
+                "bench_run_id": run_id,
+                "condition": resolved_cond,
+                "mode": mode,
+                "task_id": task.task_id,
+                "task_type": task.task_type,
+                "task_difficulty": task.difficulty,
+                "variant_difficulty": cfg.difficulty if cfg is not None else None,
+                "seed": seed,
+                "trial": trial,
+                "include_spec": include_spec,
+            },
+        ).__enter__()
+    except Exception:
+        return None
+
+
+def _finish_obs_trial(
+    obs_run: Any,
+    *,
+    status: str,
+    passed: bool,
+    label: str,
+    detail: str = "",
+    passed_cases: int = 0,
+    total_cases: int = 0,
+) -> None:
+    if obs_run is None:
+        return
+    try:
+        err = None if passed else (f"{label}: {detail}".strip(": ") if (label or detail) else "failed")
+        obs_run.set_status(status, error=err)
+        obs_run.score("eval_pass", 1.0 if passed else 0.0, label=label, comment=detail[:300] if detail else None)
+        if total_cases > 0:
+            obs_run.score(
+                "cases_ratio",
+                round(passed_cases / total_cases, 6),
+                label=f"{passed_cases}/{total_cases}",
+            )
+    finally:
+        obs_run.__exit__(None, None, None)
+
+
 def run_trial(
     task: TaskSpec,
     *,
@@ -98,6 +183,7 @@ def run_trial(
     eval_timeout_sec: float = 1.0,
     use_cache: bool = True,
     run_id: str = "",
+    condition: str | None = None,
     client: httpx.Client | None = None,
     python_approver: Callable[[str, TaskSpec], bool] | None = None,
     allow_unapproved_python: bool = False,
@@ -130,80 +216,179 @@ def run_trial(
         "prompt_messages": messages,
     }
 
+    obs_run = _enter_obs_run(
+        task,
+        llm_cfg=llm_cfg,
+        cfg=cfg,
+        seed=seed,
+        mode=mode,
+        trial=trial,
+        include_spec=include_spec,
+        run_id=run_id,
+        condition=condition,
+    )
+    if obs_run_id := getattr(obs_run, "run_id", ""):
+        base_record["obs_run_id"] = obs_run_id
+
+    obs_closed = False
     try:
-        resp = chat_completion(
-            llm_cfg,
-            messages,
-            temperature=temperature,
-            trial=trial,
-            llm_seed=llm_seed,
-            use_cache=use_cache,
-            client=client,
+        try:
+            llm_cm = (
+                obs_run.step(
+                    "llm",
+                    "chat.completions",
+                    model=llm_cfg.model,
+                    input=messages,
+                    meta={"temperature": temperature, "max_tokens": llm_cfg.max_tokens},
+                )
+                if obs_run is not None
+                else nullcontext()
+            )
+            with llm_cm as llm_st:
+                resp = chat_completion(
+                    llm_cfg,
+                    messages,
+                    temperature=temperature,
+                    trial=trial,
+                    llm_seed=llm_seed,
+                    use_cache=use_cache,
+                    client=client,
+                )
+                if llm_st is not None:
+                    usage = resp.usage or {}
+                    if any(k in usage for k in ("prompt_tokens", "completion_tokens", "total_tokens")):
+                        llm_st.set_tokens(
+                            prompt=usage.get("prompt_tokens"),
+                            completion=usage.get("completion_tokens"),
+                            total=usage.get("total_tokens"),
+                            source="api",
+                        )
+                    llm_st.set_cache_hit(bool(resp.cache_hit))
+                    llm_st.set_meta({"finish_reason": resp.finish_reason, "cache_hit": bool(resp.cache_hit)})
+                    llm_st.set_output(resp.content)
+        except LLMClientError as exc:
+            _finish_obs_trial(
+                obs_run,
+                status="error",
+                passed=False,
+                label="api_error",
+                detail=str(exc),
+                passed_cases=0,
+                total_cases=len(task.test_cases),
+            )
+            obs_closed = True
+            return {
+                **base_record,
+                "raw_reply": "",
+                "finish_reason": None,
+                "extracted_code": None,
+                "passed": False,
+                "passed_cases": 0,
+                "total_cases": len(task.test_cases),
+                "error_type": "api_error",
+                "detail": str(exc),
+                "extra_stdout": "",
+                "max_steps": 0,
+                "total_steps": 0,
+                "usage": {},
+                "cache_hit": False,
+                "llm_elapsed_sec": 0.0,
+                "eval_elapsed_sec": 0.0,
+            }
+
+        extracted = extract_code_block(resp.content, mode=mode)
+        t_eval = time.monotonic()
+        eval_cm = (
+            obs_run.step(
+                "eval",
+                "evaluate_solution",
+                input=extracted or "",
+                meta={"mode": mode, "includes_approval_wait": mode == "python"},
+            )
+            if obs_run is not None
+            else nullcontext()
         )
-    except LLMClientError as exc:
+        with eval_cm as eval_st:
+            if extracted is None:
+                detail = "no fenced code block found in reply"
+                if resp.finish_reason == "length":
+                    detail = "reply cut off at max_tokens before closing code fence"
+                eval_res = TaskEvalResult(False, 0, len(task.test_cases), "no_code_found", detail, 0, 0, "")
+            elif mode == "invented":
+                assert cfg is not None
+                eval_res = evaluate_solution(
+                    extracted,
+                    task,
+                    cfg,
+                    step_limit=step_limit,
+                    timeout_sec=eval_timeout_sec,
+                )
+            else:
+                eval_res = evaluate_python_solution(
+                    extracted,
+                    task,
+                    timeout_sec=eval_timeout_sec,
+                    approver=python_approver,
+                    allow_unapproved=allow_unapproved_python,
+                )
+            if eval_st is not None:
+                eval_st.set_output(
+                    {
+                        "passed": eval_res.passed,
+                        "passed_cases": eval_res.passed_cases,
+                        "total_cases": eval_res.total_cases,
+                        "error_type": eval_res.error_type,
+                        "detail": eval_res.detail,
+                    }
+                )
+                eval_st.set_meta({"max_steps": eval_res.max_steps, "total_steps": eval_res.total_steps})
+                if not eval_res.passed:
+                    st_name = (
+                        "timeout"
+                        if eval_res.error_type == "timeout"
+                        else ("denied" if eval_res.error_type == "approval_denied" else "error")
+                    )
+                    eval_st.set_status(st_name, error=f"{eval_res.error_type}: {eval_res.detail}".strip(": "))
+        eval_elapsed = time.monotonic() - t_eval
+
+        run_status = (
+            "completed"
+            if eval_res.passed
+            else ("timeout" if eval_res.error_type == "timeout" else "failed")
+        )
+        _finish_obs_trial(
+            obs_run,
+            status=run_status,
+            passed=eval_res.passed,
+            label=eval_res.error_type,
+            detail=eval_res.detail,
+            passed_cases=eval_res.passed_cases,
+            total_cases=eval_res.total_cases,
+        )
+        obs_closed = True
+
         return {
             **base_record,
-            "raw_reply": "",
-            "finish_reason": None,
-            "extracted_code": None,
-            "passed": False,
-            "passed_cases": 0,
-            "total_cases": len(task.test_cases),
-            "error_type": "api_error",
-            "detail": str(exc),
-            "extra_stdout": "",
-            "max_steps": 0,
-            "total_steps": 0,
-            "usage": {},
-            "cache_hit": False,
-            "llm_elapsed_sec": 0.0,
-            "eval_elapsed_sec": 0.0,
+            "raw_reply": resp.content,
+            "finish_reason": resp.finish_reason,
+            "extracted_code": extracted,
+            "passed": eval_res.passed,
+            "passed_cases": eval_res.passed_cases,
+            "total_cases": eval_res.total_cases,
+            "error_type": eval_res.error_type,
+            "detail": eval_res.detail,
+            "extra_stdout": eval_res.extra_stdout,
+            "max_steps": eval_res.max_steps,
+            "total_steps": eval_res.total_steps,
+            "usage": resp.usage,
+            "cache_hit": resp.cache_hit,
+            "llm_elapsed_sec": round(resp.elapsed_sec, 4),
+            "eval_elapsed_sec": round(eval_elapsed, 4),
         }
-
-    extracted = extract_code_block(resp.content, mode=mode)
-    t_eval = time.monotonic()
-    if extracted is None:
-        detail = "no fenced code block found in reply"
-        if resp.finish_reason == "length":
-            detail = "reply cut off at max_tokens before closing code fence"
-        eval_res = TaskEvalResult(False, 0, len(task.test_cases), "no_code_found", detail, 0, 0, "")
-    elif mode == "invented":
-        assert cfg is not None
-        eval_res = evaluate_solution(
-            extracted,
-            task,
-            cfg,
-            step_limit=step_limit,
-            timeout_sec=eval_timeout_sec,
-        )
-    else:
-        eval_res = evaluate_python_solution(
-            extracted,
-            task,
-            timeout_sec=eval_timeout_sec,
-            approver=python_approver,
-            allow_unapproved=allow_unapproved_python,
-        )
-    eval_elapsed = time.monotonic() - t_eval
-
-    return {
-        **base_record,
-        "raw_reply": resp.content,
-        "finish_reason": resp.finish_reason,
-        "extracted_code": extracted,
-        "passed": eval_res.passed,
-        "passed_cases": eval_res.passed_cases,
-        "total_cases": eval_res.total_cases,
-        "error_type": eval_res.error_type,
-        "detail": eval_res.detail,
-        "extra_stdout": eval_res.extra_stdout,
-        "max_steps": eval_res.max_steps,
-        "total_steps": eval_res.total_steps,
-        "usage": resp.usage,
-        "cache_hit": resp.cache_hit,
-        "llm_elapsed_sec": round(resp.elapsed_sec, 4),
-        "eval_elapsed_sec": round(eval_elapsed, 4),
-    }
+    except BaseException:
+        if obs_run is not None and not obs_closed:
+            obs_run.__exit__(*sys.exc_info())
+        raise
 
 
 def run_benchmark(
@@ -220,6 +405,7 @@ def run_benchmark(
     step_limit: int = 10_000,
     eval_timeout_sec: float = 1.0,
     use_cache: bool = True,
+    condition: str | None = None,
     log_path: Path | str | None = None,
     client: httpx.Client | None = None,
     python_approver: Callable[[str, TaskSpec], bool] | None = None,
@@ -257,6 +443,7 @@ def run_benchmark(
                     eval_timeout_sec=eval_timeout_sec,
                     use_cache=use_cache,
                     run_id=run_id,
+                    condition=condition,
                     client=client,
                     python_approver=python_approver,
                     allow_unapproved_python=allow_unapproved_python,
