@@ -1,4 +1,4 @@
-"""Phase 4 tests: plain-Python baseline (all 24 tasks), subprocess safety, code extractor, cache, and JSONL logs."""
+"""Phase 4 tests: plain-Python baseline (all 26 tasks), subprocess safety, code extractor, cache, and JSONL logs."""
 
 from dataclasses import asdict
 import contextlib
@@ -45,7 +45,7 @@ def _make_mock_client(handler_fn):
 
 
 class PythonBaselineTests(unittest.TestCase):
-    def test_all_24_python_baselines_and_fix_failures(self) -> None:
+    def test_all_26_python_baselines_and_fix_failures(self) -> None:
         self.assertEqual(set(PYTHON_BASELINES), set(TASKS_BY_ID))
         for task in TASKS:
             py_spec = PYTHON_BASELINES[task.task_id]

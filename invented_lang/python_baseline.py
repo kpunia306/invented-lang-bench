@@ -1,4 +1,4 @@
-"""Plain-Python 3 baseline tasks (matching the 24 invented-lang tasks) and approval-gated subprocess grader."""
+"""Plain-Python 3 baseline tasks (matching the 26 invented-lang tasks) and approval-gated subprocess grader."""
 
 import ast
 import copy
@@ -171,6 +171,21 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
         reference_python_source=(
             "def merge_sorted(xs, ys):\n"
             "    return sorted(xs + ys)\n"
+        ),
+    ),
+    "w09_second_largest": PythonBaselineSpec(
+        task_id="w09_second_largest",
+        prompt=(
+            "Write a Python 3 function `second_largest(xs)` that returns the second-largest distinct integer in "
+            "integer list `xs`, or `None` if `xs` contains fewer than `2` distinct integers.\n"
+            "For example, `[3, 9, 9, 4]` yields `4` and `[5, 5]` yields `None`.\n\n"
+            "Do not add top-level calls or example prints.\n"
+            "Return only a single `python` code block."
+        ),
+        reference_python_source=(
+            "def second_largest(xs):\n"
+            "    uniq = sorted(set(xs), reverse=True)\n"
+            "    return uniq[1] if len(uniq) >= 2 else None\n"
         ),
     ),
     "f01_count_matches": PythonBaselineSpec(
@@ -474,6 +489,43 @@ PYTHON_BASELINES: dict[str, PythonBaselineSpec] = {
             "        if item not in out:\n"
             "            out.append(item)\n"
             "    return out\n"
+        ),
+    ),
+    "f09_is_sorted": PythonBaselineSpec(
+        task_id="f09_is_sorted",
+        buggy_python_source=(
+            "def is_sorted(xs):\n"
+            "    if len(xs) <= 1:\n"
+            "        return False\n"
+            "    i = 1\n"
+            "    while i < len(xs):\n"
+            "        if xs[i - 1] >= xs[i]:\n"
+            "            return False\n"
+            "        i += 1\n"
+            "    return True\n"
+        ),
+        prompt=(
+            "Fix the Python 3 function `is_sorted(xs)` below without changing its name or parameters.\n"
+            "Given an integer list `xs`, it must return `True` if `xs` is sorted in non-decreasing order "
+            "(`xs[i] <= xs[i + 1]` for every adjacent pair, so equal adjacent elements like `[2, 2, 5]` "
+            "count as sorted, and lists of length `0` or `1` count as sorted), or `False` otherwise.\n\n"
+            "```python\n"
+            "def is_sorted(xs):\n"
+            "    if len(xs) <= 1:\n"
+            "        return False\n"
+            "    i = 1\n"
+            "    while i < len(xs):\n"
+            "        if xs[i - 1] >= xs[i]:\n"
+            "            return False\n"
+            "        i += 1\n"
+            "    return True\n"
+            "```\n\n"
+            "Do not add top-level calls or example prints.\n"
+            "Return only a single `python` code block."
+        ),
+        reference_python_source=(
+            "def is_sorted(xs):\n"
+            "    return all(xs[i] <= xs[i + 1] for i in range(len(xs) - 1))\n"
         ),
     ),
     "t01_bounded_evens": PythonBaselineSpec(

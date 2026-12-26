@@ -1,4 +1,4 @@
-"""Catalog of 24 Phase 3 benchmark tasks (8 Write, 8 Fix, 8 Translate) in Base form."""
+"""Catalog of 26 Phase 3 benchmark tasks (9 Write, 9 Fix, 8 Translate) in Base form."""
 
 from .tasks import HiddenTest, TaskSpec
 
@@ -304,6 +304,52 @@ fn merge_sorted(xs, ys) {
             HiddenTest(call_args=([], [5, 9]), expected_return=[5, 9]),
             HiddenTest(call_args=([-4, 0, 7], []), expected_return=[-4, 0, 7]),
             HiddenTest(call_args=([], []), expected_return=[]),
+        ),
+    ),
+    TaskSpec(
+        task_id="w09_second_largest",
+        task_type="write",
+        difficulty="hard",
+        title="Second Largest Distinct Integer",
+        prompt_template=(
+            "Write a function `second_largest(xs)` that returns the second-largest distinct integer in "
+            "integer list `xs`, or `null` if `xs` contains fewer than `2` distinct integers.\n"
+            "For example, `[3, 9, 9, 4]` yields `4` and `[5, 5]` yields `null`.\n\n"
+            "Do not add top-level calls or example prints.\n"
+            "Return only a single code block in the specified language."
+        ),
+        entry_fn="second_largest",
+        reference_base_source="""\
+fn second_largest(xs) {
+    let best = null
+    let second = null
+    let i = 0
+    while i < len(xs) {
+        let val = xs[i]
+        if best == null or val > best {
+            if best != null {
+                let second = best
+            }
+            let best = val
+        } else {
+            if val < best {
+                if second == null or val > second {
+                    let second = val
+                }
+            }
+        }
+        let i = i + 1
+    }
+    return second
+}
+""",
+        test_cases=(
+            HiddenTest(call_args=([3, 9, 9, 4],), expected_return=4),
+            HiddenTest(call_args=([9, 9, 3],), expected_return=3),
+            HiddenTest(call_args=([-10, -3, -9, -3],), expected_return=-9),
+            HiddenTest(call_args=([5, 5],), expected_return=None),
+            HiddenTest(call_args=([7],), expected_return=None),
+            HiddenTest(call_args=([],), expected_return=None),
         ),
     ),
 )
@@ -708,6 +754,58 @@ fn unique_items(xs) {
             HiddenTest(call_args=([1, "1", 1, "1", 2],), expected_return=[1, "1", 2]),
             HiddenTest(call_args=([4, 4, 4],), expected_return=[4]),
             HiddenTest(call_args=([],), expected_return=[]),
+        ),
+    ),
+    TaskSpec(
+        task_id="f09_is_sorted",
+        task_type="fix",
+        difficulty="medium",
+        title="Non-Decreasing List Check",
+        prompt_template=(
+            "Fix the function `is_sorted(xs)` below without changing its name or parameters.\n"
+            "Given an integer list `xs`, it must return `{{kw_true}}` if `xs` is sorted in "
+            "non-decreasing order (`xs[i] <= xs[i + 1]` for every adjacent pair, so equal adjacent "
+            "elements like `[2, 2, 5]` count as sorted, and lists of length `0` or `1` count as sorted), "
+            "or `{{kw_false}}` otherwise.\n\n"
+            "```\n{{buggy_code}}\n```\n\n"
+            "Do not add top-level calls or example prints.\n"
+            "Return only a single code block in the specified language."
+        ),
+        entry_fn="is_sorted",
+        buggy_base_source="""\
+fn is_sorted(xs) {
+    if len(xs) <= 1 {
+        return false
+    }
+    let i = 1
+    while i < len(xs) {
+        if xs[i - 1] >= xs[i] {
+            return false
+        }
+        let i = i + 1
+    }
+    return true
+}
+""",
+        reference_base_source="""\
+fn is_sorted(xs) {
+    let i = 1
+    while i < len(xs) {
+        if xs[i - 1] > xs[i] {
+            return false
+        }
+        let i = i + 1
+    }
+    return true
+}
+""",
+        test_cases=(
+            HiddenTest(call_args=([1, 2, 2, 5],), expected_return=True),
+            HiddenTest(call_args=([3, 2, 4],), expected_return=False),
+            HiddenTest(call_args=([-5, -5, -1, 0],), expected_return=True),
+            HiddenTest(call_args=([1, 3, 2],), expected_return=False),
+            HiddenTest(call_args=([42],), expected_return=True),
+            HiddenTest(call_args=([],), expected_return=True),
         ),
     ),
 )

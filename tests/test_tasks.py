@@ -1,4 +1,4 @@
-"""Phase 3 tests: 24-task catalog, independent Python oracles, Fix bugs, dummy blockers, reservation, and variant runs."""
+"""Phase 3 tests: 26-task catalog, independent Python oracles, Fix bugs, dummy blockers, reservation, and variant runs."""
 
 import ast
 import itertools
@@ -100,6 +100,11 @@ def _py_w08(xs: list[int], ys: list[int]) -> list[int]:
     return sorted(xs + ys)
 
 
+def _py_w09(xs: list[int]) -> int | None:
+    vals = sorted(set(xs), reverse=True)
+    return vals[1] if len(vals) >= 2 else None
+
+
 def _py_f01(xs: list[Any], target: Any) -> int:
     return sum(1 for x in xs if type(x) is type(target) and x == target)
 
@@ -139,6 +144,10 @@ def _py_f08(xs: list[Any]) -> list[Any]:
     return out
 
 
+def _py_f09(xs: list[int]) -> bool:
+    return all(xs[i] <= xs[i + 1] for i in range(len(xs) - 1))
+
+
 def _exec_py_fn(code: str, fn_name: str):
     ns: dict[str, Any] = {}
     exec(compile(code, f"<{fn_name}>", "exec"), ns)
@@ -166,6 +175,7 @@ PY_ORACLES = {
     "w06_gcd_abs": _py_w06,
     "w07_rle_compress": _py_w07,
     "w08_merge_sorted": _py_w08,
+    "w09_second_largest": _py_w09,
     "f01_count_matches": _py_f01,
     "f02_max_val": _py_f02,
     "f03_range_sum": _py_f03,
@@ -174,6 +184,7 @@ PY_ORACLES = {
     "f06_binary_search": _py_f06,
     "f07_reverse_list": _py_f07,
     "f08_unique_items": _py_f08,
+    "f09_is_sorted": _py_f09,
 }
 
 
@@ -184,11 +195,11 @@ def _arity_for(task) -> int:
 
 class TaskCatalogTests(unittest.TestCase):
     def test_catalog_structure_and_metadata(self) -> None:
-        self.assertEqual(len(WRITE_TASKS), 8)
-        self.assertEqual(len(FIX_TASKS), 8)
+        self.assertEqual(len(WRITE_TASKS), 9)
+        self.assertEqual(len(FIX_TASKS), 9)
         self.assertEqual(len(TRANSLATE_TASKS), 8)
-        self.assertEqual(len(TASKS), 24)
-        self.assertEqual(len(TASKS_BY_ID), 24)
+        self.assertEqual(len(TASKS), 26)
+        self.assertEqual(len(TASKS_BY_ID), 26)
 
         diff_counts = {"easy": 0, "medium": 0, "hard": 0}
         for task in TASKS:
@@ -207,7 +218,7 @@ class TaskCatalogTests(unittest.TestCase):
             else:
                 self.assertIsNone(task.buggy_base_source)
                 self.assertIsNone(task.python_source)
-        self.assertEqual(diff_counts, {"easy": 8, "medium": 8, "hard": 8})
+        self.assertEqual(diff_counts, {"easy": 8, "medium": 9, "hard": 9})
 
         def _has_bool(v: Any) -> bool:
             if type(v) is bool:
