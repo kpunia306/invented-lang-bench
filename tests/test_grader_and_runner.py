@@ -19,6 +19,7 @@ from invented_lang import (
     InteractivePythonApprover,
     LLMConfig,
     block_if_remote,
+    build_prompt_messages,
     evaluate_python_solution,
     extract_code_block,
     format_summary_table,
@@ -317,6 +318,17 @@ class GraderAndRunnerTests(unittest.TestCase):
             )
             self.assertEqual([r["passed"] for r in ok], [True, True])
             self.assertEqual(ok[0]["extra_stdout"], "hi\n")
+
+    def test_invented_prompt_includes_explicit_fence_instructions(self) -> None:
+        cfg = generate_variant(0, "easy")
+        task = TASKS_BY_ID["t02_count_in_range"]
+        for include_spec in (True, False):
+            msgs, user_msg = build_prompt_messages(task, cfg, mode="invented", include_spec=include_spec)
+            self.assertEqual(msgs[0]["role"], "system")
+            self.assertIn("```", msgs[0]["content"])
+            self.assertIn("own line", msgs[0]["content"])
+            self.assertIn("```", user_msg)
+            self.assertIn("Output format:", user_msg)
 
 
 if __name__ == "__main__":
