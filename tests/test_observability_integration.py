@@ -13,7 +13,10 @@ import threading
 import unittest
 from unittest.mock import patch
 
-import agent_obs
+try:
+    import agent_obs
+except ImportError:
+    agent_obs = None  # type: ignore[assignment]
 import invented_lang.grader as grader
 from invented_lang import generate_variant, load_llm_config, TASKS_BY_ID
 
@@ -27,7 +30,8 @@ class TestProject2Observability(unittest.TestCase):
         self.log_path = self.tmp / "p2_runs.jsonl"
 
     def tearDown(self) -> None:
-        agent_obs.shutdown(timeout=1.0)
+        if agent_obs is not None:
+            agent_obs.shutdown(timeout=1.0)
         self._tmp.cleanup()
 
     def test_trial_runs_cleanly_when_agent_obs_unavailable(self) -> None:
@@ -52,6 +56,7 @@ class TestProject2Observability(unittest.TestCase):
 
         importlib.reload(grader)
 
+    @unittest.skipIf(agent_obs is None, "agent_obs package not installed")
     def test_live_and_cached_trials_trace_task_seed_model_condition_pass_fail_cache_hit(self) -> None:
         task = TASKS_BY_ID["w01_first_squares"]
         cfg = generate_variant(2, "easy")
