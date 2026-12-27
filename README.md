@@ -58,11 +58,11 @@ AI wrote the code, tests, tasks, specs, and `v2` prompt update. A second AI revi
 
 ## Setup & Reproducing
 
-- **Requirements:** Python `3.10+` (tested in `.venv` on `3.13.9`), `httpx`, `python-dotenv`, and Ollama (for live model runs).
+- **Requirements:** Python `3.10+` (tested in `.venv` on `3.13.9`), `httpx>=0.27,<1.0` and `python-dotenv>=1.0,<2.0` (`requirements.txt`), and Ollama (for live model runs).
 - **Install & configure:**
   ```bash
   python3 -m venv .venv
-  .venv/bin/pip install httpx python-dotenv
+  .venv/bin/pip install -r requirements.txt
   cp .env.example .env
   ```
 - **Create `agent-qwen` in Ollama:**
