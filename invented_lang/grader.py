@@ -72,15 +72,19 @@ def build_prompt_messages(
         if cfg is None:
             raise ValueError("VariantConfig is required for invented mode")
         system_msg = (
-            "You are a precise coding assistant. Follow the provided language specification strictly "
-            "and reply with a single fenced code block containing valid code in that language."
+            "You are a precise coding assistant. Follow the provided language specification strictly. "
+            "Wrap your entire reply in one triple-backtick code block: start with ``` on its own line "
+            "(followed by a newline), put only valid code in that language inside, and end with ``` on its own line."
         )
         task_text = render_task_prompt(task, cfg)
+        format_hint = (
+            "\n\nOutput format: start your reply with ``` on its own line, then the code, then ``` on its own line."
+        )
         if include_spec:
             spec_text = render_spec(cfg).rstrip("\n")
-            user_msg = f"{spec_text}\n\n---\n\n{task_text}"
+            user_msg = f"{spec_text}\n\n---\n\n{task_text}{format_hint}"
         else:
-            user_msg = task_text
+            user_msg = f"{task_text}{format_hint}"
     else:
         raise ValueError(f"Unsupported benchmark mode: {mode!r}")
 
