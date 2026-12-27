@@ -27,8 +27,19 @@ A small local benchmark testing whether a model (`agent-qwen`, built from `qwen3
 | `hard_nospec` | 7/104 (6.7%) | 0/104 (0.0%) | 14/208 (6.7%) | **13/104 (12.5%)** | `0/36` / `13/36` / `0/32` | **0/104 (0.0%)** |
 | **Combined invented** | **49/416 (11.8%)** | **58/416 (13.9%)** | **107/824 (13.0%)** | **93/416 (22.4%)** | `13/144` / `62/144` / `18/128` | **0/416 (0.0%)** |
 
+#### `v2` Pass Rate by Task Type: With Spec vs No Spec
+
+*Found after the run (exploratory breakdown observed after inspecting `v2` results, not predicted before running):*
+
+| Task Type | With Spec (`easy_spec` + `hard_spec`) | No Spec (`easy_nospec` + `hard_nospec`) | Spec Gap |
+|---|---:|---:|---:|
+| `Write` | 13/72 (18.1%) | 0/72 (0.0%) | +18.1 pp |
+| `Fix` | 32/72 (44.4%) | 30/72 (41.7%) | +2.8 pp |
+| `Translate` | 18/64 (28.1%) | 0/64 (0.0%) | +28.1 pp |
+| **Total (`v2`)** | **63/208 (30.3%)** | **30/208 (14.4%)** | **+15.9 pp** |
+
 - **Extraction impact:** `no_code_found` fell from `58/416 (13.9%)` (`v1` dedup; `115/824` pooled) to **`0/416 (0.0%)`** in `v2`, and post-hoc extraction deltas on `v2` dropped to `+1` (`93/416 -> 94/416`, `f06_binary_search` in `hard_nospec`) vs `+43` on `v1` (`107/824 -> 150/824`: `easy_spec 66/200`, `hard_spec 49/208`, `easy_nospec 16/208`, `hard_nospec 19/208`).
-- **Task-level `v1` (dedup) vs `v2` (`26` tasks, `4` seeds per condition):** Combined across all 4 conditions (`16` evals/task), **`15` tasks improved, `7` stayed the same (`4` at `0/16`), and `4` got worse**. Per condition (`26` tasks each): `easy_spec` (`12` improved / `9` same / `5` worse), `hard_spec` (`8` / `15` / `3`), `easy_nospec` (`5` / `21` / `0`), `hard_nospec` (`4` / `22` / `0`).
+- **Task-level `v1` (dedup) vs `v2` (`26` tasks, `4` seeds per condition):** Combined across all 4 conditions (`16` evals/task), **`15` tasks improved, `7` stayed the same (`4` at `0/16`), and `4` got worse** (notably `w01_first_squares` `5/16 -> 1/16`, where `v1` never hit `no_code_found` and `v2` lost 4 spec trials to generation/logic bugs at `temperature=0.6`: top-level `give`/`yield`, `loopwhile i = 1 to n:`, omitted loop initialization, and hardcoding `store 0 -> n`). Per condition (`26` tasks each): `easy_spec` (`12` improved / `9` same / `5` worse), `hard_spec` (`8` / `15` / `3`), `easy_nospec` (`5` / `21` / `0`), `hard_nospec` (`4` / `22` / `0`).
 - **Spec vs `nospec`:** With `v2`, the spec still mattered clearly for `Write` (`13/72` with spec vs `0/72` without) and `Translate` (`18/64` vs `0/64`). For `Fix`, explicit bare-fence instructions also stopped Python-fence drift and opening-fence syntax errors (e.g., `easy_nospec` `f07_reverse_list` went `0/4 -> 4/4`), raising `Fix` to `55.6%` vs `47.2%` (`easy`) and `33.3%` vs `36.1%` (`hard`).
 - In `v1` `python`, `3` trials initially logged as `approval_denied` were retried with `--retry-denied` (`78` graded trials, `0` excluded).
 
